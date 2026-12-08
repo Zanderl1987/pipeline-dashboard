@@ -1,0 +1,148 @@
+from datetime import UTC, datetime, timedelta
+
+from pipedash.causes import Cause
+from pipedash.model import Incident, JobRun
+from pipedash.registry import Ack, Job
+from pipedash.status import apply_acks, downtime_by_month, incidents, job_state, missed_runs
+
+
+def t(day, hour=7, minute=0, month=12):
+    return datetime(2026, month, day, hour, minute, tzinfo=UTC)
+
+
+def run(job_id, start, status, cause=None, **counts):
+    return JobRun(job_id=job_id, started_at=start, finished_at=None, status=status, cause=cause, **counts)
+
+
+DAILY_WIN = Job(id="daily", name="Daily", pipeline="p", runs_on="windows", schedule="0 7 * * *", expected_minutes=60)
+DBX = Job(id="dbx", name="Dbx", pipeline="p", runs_on="databricks", schedule="0 16 * * *", expected_minutes=15)
+NOW = t(8, 12)
+
+
+def test_partial_with_counts():
+    r = run("daily", t(8), "partial", n_pass=96, n_fail=7)
+    assert apply_acks(r, ()).status == "partial"
+
+
+def test_ack_within_limit_is_ok():
+    r = run("q", t(8), "ok", n_pass=243, n_fail=0, n_no_data=37)
+    assert apply_acks(r, (Ack("no_data", 37, "accepted"),)).status == "ok"
+
+
+def test_ack_exceeded_is_failed():
+    r = run("q", t(8), "ok", n_pass=243, n_fail=0, n_no_data=38)
+    assert apply_acks(r, (Ack("no_data", 37, "accepted"),)).status == "failed"
+
+
+def test_warning_ack_exceeded_alone_is_partial():
+    r = run("daily", t(8), "ok", n_pass=100, n_fail=0, n_warn=23)
+    assert apply_acks(r, (Ack("warnings", 22, "accepted"),)).status == "partial"
+
+
+def test_partial_only_from_acked_counts_is_ok():
+    r = run("daily", t(8), "partial", n_pass=100, n_fail=0, n_warn=22)
+    assert apply_acks(r, (Ack("warnings", 22, "accepted"),)).status == "ok"
+
+
+def test_red_opens_incident_and_next_ok_closes_it():
+    runs = [run("daily", t(5), "ok"), run("daily", t(6), "failed", Cause.NETWORK), run("daily", t(7), "ok")]
+    inc = incidents(runs)
+    assert inc == [Incident("daily", Cause.NETWORK, t(6), t(7))]
+
+
+def test_three_partials_same_cause_open_incident_at_third():
+    runs = [run("acc", t(d), "partial", Cause.SCHWAB_AUTH) for d in (5, 6, 7)]
+    assert incidents(runs) == [Incident("acc", Cause.SCHWAB_AUTH, t(7), None)]
+
+
+def test_two_partials_no_incident():
+    runs = [run("acc", t(d), "partial", Cause.SCHWAB_AUTH) for d in (5, 6)] + [run("acc", t(7), "ok")]
+    assert incidents(runs) == []
+
+
+def test_partial_with_other_cause_closes_source_incident():
+    runs = [run("acc", t(d), "partial", Cause.SCHWAB_AUTH) for d in (3, 4, 5)]
+    runs.append(run("acc", t(6), "partial", Cause.QUOTA))
+    assert incidents(runs) == [Incident("acc", Cause.SCHWAB_AUTH, t(5), t(6))]
+
+
+def test_schwab_case():
+    runs = [run("universe", t(30, 0, month=11), "failed", Cause.SCHWAB_AUTH)]
+    runs += [run("universe", t(d, 0), "failed", Cause.SCHWAB_AUTH) for d in range(1, 9)]
+    assert incidents(runs) == [Incident("universe", Cause.SCHWAB_AUTH, t(30, 0, month=11), None)]
+
+
+def test_missed_counts_as_red():
+    runs = [run("daily", t(6), "missed", Cause.PC_OFF), run("daily", t(7), "ok")]
+    assert incidents(runs) == [Incident("daily", Cause.PC_OFF, t(6), t(7))]
+
+
+def test_downtime_counts_incident_hours_only():
+    inc = [Incident("a", Cause.OTHER, t(1, 0), t(1, 10)), Incident("b", Cause.OTHER, t(30, 20, month=11), t(1, 2))]
+    d = downtime_by_month(inc, NOW)
+    assert d["2026-12"] == timedelta(hours=12)
+    assert d["2026-11"] == timedelta(hours=4)
+
+
+def test_downtime_open_incident_runs_to_now():
+    d = downtime_by_month([Incident("a", Cause.OTHER, t(8, 2), None)], NOW)
+    assert d == {"2026-12": timedelta(hours=10)}
+
+
+def test_job_state_uses_latest_run_and_next_run():
+    runs = [run("daily", t(7), "failed", Cause.OTHER), run("daily", t(8), "partial", Cause.OTHER)]
+    s = job_state(DAILY_WIN, runs, {"pc": NOW - timedelta(minutes=3)}, NOW)
+    assert s.status == "partial"
+    assert s.last_run.started_at == t(8)
+    assert s.next_run == t(9)
+    assert s.unknown_since is None
+
+
+def test_stale_heartbeat_makes_windows_jobs_unknown():
+    hb = NOW - timedelta(minutes=16)
+    s = job_state(DAILY_WIN, [run("daily", t(8), "ok")], {"pc": hb}, NOW)
+    assert s.status == "unknown"
+    assert s.unknown_since == hb
+    assert s.last_run.status == "ok"
+
+
+def test_stale_cloud_heartbeat_makes_databricks_jobs_unknown():
+    s = job_state(DBX, [run("dbx", t(7, 16), "ok")], {"cloud": NOW - timedelta(minutes=76)}, NOW)
+    assert s.status == "unknown"
+    fresh = job_state(DBX, [run("dbx", t(7, 16), "ok")], {"cloud": NOW - timedelta(minutes=30)}, NOW)
+    assert fresh.status == "ok"
+
+
+def test_missing_heartbeat_is_unknown():
+    assert job_state(DAILY_WIN, [run("daily", t(8), "ok")], {}, NOW).status == "unknown"
+
+
+def test_missed_run_during_pc_gap_is_pc_off():
+    runs = [run("daily", t(5), "ok"), run("daily", t(7), "ok"), run("daily", t(8), "ok")]
+    gaps = [(t(5, 20), t(6, 9))]
+    m = missed_runs(DAILY_WIN, runs, {"pc": NOW}, NOW, gaps)
+    assert [(x.started_at, x.status, x.cause) for x in m] == [(t(6), "missed", Cause.PC_OFF)]
+
+
+def test_missed_run_with_pc_on_has_no_pc_off_cause():
+    runs = [run("daily", t(5), "ok"), run("daily", t(7), "ok"), run("daily", t(8), "ok")]
+    m = missed_runs(DAILY_WIN, runs, {"pc": NOW}, NOW, [])
+    assert [(x.started_at, x.cause) for x in m] == [(t(6), Cause.OTHER)]
+
+
+def test_no_missed_before_first_known_run():
+    m = missed_runs(DAILY_WIN, [run("daily", t(7), "ok"), run("daily", t(8), "ok")], {"pc": NOW}, NOW, [])
+    assert m == []
+
+
+def test_current_offline_gap_marks_missed_as_pc_off():
+    runs = [run("daily", t(6), "ok")]
+    hb = t(6, 9)
+    m = missed_runs(DAILY_WIN, runs, {"pc": hb}, NOW, [])
+    assert [(x.started_at, x.cause) for x in m] == [(t(7), Cause.PC_OFF), (t(8), Cause.PC_OFF)]
+
+
+def test_first_wednesday_schedule_is_anded():
+    job = Job(id="m", name="m", pipeline="p", runs_on="databricks", schedule="0 17 1-7 * 3", expected_minutes=20)
+    s = job_state(job, [run("m", t(2, 17), "ok")], {"cloud": NOW}, NOW)
+    assert s.next_run == datetime(2027, 1, 6, 17, tzinfo=UTC)

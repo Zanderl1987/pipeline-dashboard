@@ -1,0 +1,158 @@
+"""Status rules (spec #13): run colors, job state, incidents and downtime. Pure functions."""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from collections.abc import Iterable, Sequence
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+
+from croniter import croniter
+
+from pipedash.causes import Cause
+from pipedash.model import Incident, JobRun, JobState
+from pipedash.registry import Ack, Job
+
+HEARTBEAT_LIMITS = {"pc": 15, "cloud": 75}  # minutes; mirrors config/settings.yaml
+MISSED_GRACE = timedelta(minutes=120)
+LOOKBACK = timedelta(days=14)
+COLLECTOR_FOR = {"windows": "pc", "databricks": "cloud", "github": "cloud", "manual": "cloud"}
+_ACK_FIELD = {"no_data": "n_no_data", "warnings": "n_warn", "fail": "n_fail", "skip": "n_skip"}
+
+Gap = tuple[datetime, datetime]
+
+
+def apply_acks(run: JobRun, acks: Sequence[Ack]) -> JobRun:
+    """Escalate a run whose acknowledged count went over its limit; clear one that is only partial
+    because of acknowledged counts."""
+    over = [a for a in acks if (v := getattr(run, _ACK_FIELD[a.metric])) is not None and v > a.max_value]
+    if any(a.metric != "warnings" for a in over):
+        return replace(run, status="failed")
+    if over:
+        return run if run.status in ("failed", "missed") else replace(run, status="partial")
+    if run.status == "partial" and acks and not run.n_fail and run.cause in (None, Cause.OTHER):
+        return replace(run, status="ok")
+    return run
+
+
+def _cron(job: Job, start: datetime) -> croniter:
+    return croniter(job.schedule, start, day_or=False)
+
+
+def _in_gaps(t: datetime, gaps: Iterable[Gap]) -> bool:
+    return any(a <= t <= b for a, b in gaps)
+
+
+def missed_runs(
+    job: Job,
+    runs: Sequence[JobRun],
+    heartbeats: dict[str, datetime],
+    now: datetime,
+    gaps: Sequence[Gap] = (),
+) -> list[JobRun]:
+    """Scheduled times since the job's first known run with no run near them."""
+    if not job.schedule or not runs:
+        return []
+    mine = sorted(r.started_at for r in runs if r.job_id == job.id)
+    if not mine:
+        return []
+    window = timedelta(minutes=job.expected_minutes or 0) + MISSED_GRACE
+    collector = COLLECTOR_FOR[job.runs_on]
+    all_gaps = list(gaps)
+    hb = heartbeats.get(collector)
+    if job.runs_on == "windows" and hb is not None and now - hb > timedelta(minutes=HEARTBEAT_LIMITS["pc"]):
+        all_gaps.append((hb, now))
+    start = max(mine[0], now - LOOKBACK)
+    it = _cron(job, start)
+    out = []
+    while (s := it.get_next(datetime)) <= now - window:
+        if any(s - timedelta(minutes=60) <= r <= s + window for r in mine):
+            continue
+        pc_off = job.runs_on == "windows" and _in_gaps(s, all_gaps)
+        out.append(
+            JobRun(job.id, s, None, "missed", cause=Cause.PC_OFF if pc_off else Cause.OTHER, source="derived")
+        )
+    return out
+
+
+def job_state(
+    job: Job,
+    runs: Sequence[JobRun],
+    heartbeats: dict[str, datetime],
+    now: datetime,
+    gaps: Sequence[Gap] = (),
+    limits: dict[str, int] | None = None,
+) -> JobState:
+    limits = limits or HEARTBEAT_LIMITS
+    mine = [apply_acks(r, job.acks) for r in runs if r.job_id == job.id]
+    mine += missed_runs(job, mine, heartbeats, now, gaps)
+    mine.sort(key=lambda r: r.started_at)
+    last = mine[-1] if mine else None
+    next_run = _cron(job, now).get_next(datetime) if job.schedule else None
+    collector = COLLECTOR_FOR[job.runs_on]
+    hb = heartbeats.get(collector)
+    if hb is None or now - hb > timedelta(minutes=limits[collector]):
+        return JobState("unknown", last, hb, next_run)
+    if last is None:
+        return JobState("unknown", None, None, next_run)
+    return JobState(last.status, last, None, next_run)
+
+
+def incidents(runs: Sequence[JobRun]) -> list[Incident]:
+    """Open on a red run, or on the 3rd partial run in a row with the same cause; close on the next
+    clean run of that job (red) or of that source (partial)."""
+    out: list[Incident] = []
+    by_job: dict[str, list[JobRun]] = defaultdict(list)
+    for r in runs:
+        by_job[r.job_id].append(r)
+    for job_id, rs in by_job.items():
+        open_red: Incident | None = None
+        open_src: dict[Cause, Incident] = {}
+        streak: dict[Cause, int] = defaultdict(int)
+
+        def close(inc: Incident, at: datetime) -> None:
+            out[out.index(inc)] = replace(inc, closed_at=at)
+
+        for r in sorted(rs, key=lambda x: x.started_at):
+            cause = r.cause or Cause.OTHER
+            if r.status in ("failed", "missed"):
+                if open_red is None:
+                    open_red = Incident(job_id, cause, r.started_at, None)
+                    out.append(open_red)
+                continue
+            if open_red is not None:
+                close(open_red, r.started_at)
+                open_red = None
+            if r.status == "ok":
+                for inc in open_src.values():
+                    close(inc, r.started_at)
+                open_src.clear()
+                streak.clear()
+                continue
+            # partial
+            for c in [c for c in open_src if c != cause]:
+                close(open_src.pop(c), r.started_at)
+            for c in [c for c in streak if c != cause]:
+                del streak[c]
+            streak[cause] += 1
+            if streak[cause] >= 3 and cause not in open_src:
+                open_src[cause] = Incident(job_id, cause, r.started_at, None)
+                out.append(open_src[cause])
+    return out
+
+
+def downtime_by_month(incs: Sequence[Incident], now: datetime) -> dict[str, timedelta]:
+    """Incident time per calendar month (UTC); open incidents run to `now`."""
+    out: dict[str, timedelta] = defaultdict(timedelta)
+    for inc in incs:
+        a, b = inc.opened_at, inc.closed_at or now
+        while a < b:
+            nxt = (a.replace(day=1, hour=0, minute=0, second=0, microsecond=0) + timedelta(days=32)).replace(day=1)
+            end = min(b, nxt)
+            out[f"{a:%Y-%m}"] += end - a
+            a = end
+    return dict(out)
+
+
+def utcnow() -> datetime:
+    return datetime.now(UTC)
