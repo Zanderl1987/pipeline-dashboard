@@ -12,6 +12,8 @@ permissions:
   actions: read
 jobs:
   collect:
+    # Off until the secrets exist: set the repo variable COLLECTOR_ENABLED=true to turn it on.
+    if: vars.COLLECTOR_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
