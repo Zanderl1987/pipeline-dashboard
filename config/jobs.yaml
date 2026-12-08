@@ -71,7 +71,7 @@ jobs:
     # This trigger has no UTC offset: 11:30 local, i.e. 16:30 UTC in winter, 15:30 in summer.
     schedule: "30 16 * * *"
     expected_minutes: 30
-    source: {task: ClaudeAuto-PipelineExplorerScan, log: explorer_scan}
+    source: {task: ClaudeAuto-PipelineExplorerScan}  # writes no log: Task Scheduler only
   # ---- GitHub Actions ----
   - id: shipping_collect
     name: Shipping daily collect

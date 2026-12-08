@@ -19,11 +19,15 @@ def test_load_jobs_has_19_jobs_with_unique_ids():
     assert by == {"windows": 9, "github": 2, "databricks": 6, "manual": 2}
 
 
-def test_every_windows_job_names_a_task_and_log():
+def test_every_windows_job_names_a_task_and_a_known_log():
+    from pipedash.collect.pc import LOG_FILES
+
     for j in load_jobs(JOBS):
         if j.runs_on == "windows":
             assert j.source.get("task"), j.id
-            assert j.source.get("log"), j.id
+            for key in [j.source.get("log"), *j.source.get("extra_logs", [])]:
+                assert key is None or key in LOG_FILES, (j.id, key)
+    assert next(j for j in load_jobs(JOBS) if j.id == "explorer_scan").source.get("log") is None
 
 
 def test_ack_parses_review_date():

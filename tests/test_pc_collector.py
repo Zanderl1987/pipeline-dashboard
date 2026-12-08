@@ -1,0 +1,138 @@
+import shutil
+import sqlite3
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from fakes import FakeStore, FakeTasks
+
+from pipedash.collect.pc import collect_pc
+from pipedash.collect.windows_tasks import TaskInfo
+from pipedash.registry import load_jobs
+
+ROOT = Path(__file__).resolve().parents[1]
+FX = ROOT / "tests" / "fixtures"
+TZ = ZoneInfo("America/New_York")
+NOW = datetime(2026, 12, 8, 18, 0, tzinfo=UTC)
+JOBS = load_jobs(ROOT / "config" / "jobs.yaml")
+
+
+def make_local(tmp_path, issued="2026-11-20T21:19:00+00:00"):
+    q = tmp_path / "fdp" / "storage" / "quality_reports"
+    q.mkdir(parents=True)
+    for f in FX.glob("*_summary_log.txt"):
+        name = "summary_log.txt" if f.name == "validate_summary_log.txt" else f.name
+        shutil.copy(f, q / name)
+    shutil.copy(FX / "task_watchdog_log.txt", q / "task_watchdog_log.txt")
+    (q / "daily_pipelines_2026-12-08.txt").write_text("report", encoding="utf-8")
+    t = tmp_path / "est" / "storage"
+    t.mkdir(parents=True)
+    shutil.copy(FX / "pull_log.txt", t / "pull_log.txt")
+    for sub in ("raw", "iceberg", "curated"):
+        (tmp_path / "fdp" / "storage" / sub).mkdir()
+        (tmp_path / "fdp" / "storage" / sub / "x.bin").write_bytes(b"0" * 1000)
+    tok = tmp_path / "tokens.db"
+    con = sqlite3.connect(tok)
+    con.execute("CREATE TABLE schwabdev (refresh_token_issued TEXT)")
+    con.execute("INSERT INTO schwabdev VALUES (?)", (issued,))
+    con.commit()
+    con.close()
+    return {
+        "fdp_root": str(tmp_path / "fdp"),
+        "transcript_root": str(tmp_path / "est"),
+        "schwab_token_path": str(tok),
+        "disk_paths": {"fdp_storage": str(tmp_path / "fdp" / "storage")},
+    }
+
+
+def tasks(**results):
+    base = {"ClaudeAuto-DailyPipelines": (datetime(2026, 12, 8, 7, 0, tzinfo=UTC), 0)}
+    infos = [TaskInfo(n, at, rc, None) for n, (at, rc) in base.items()]
+    infos += [TaskInfo(n, at, rc, None) for n, (at, rc) in results.items()]
+    return FakeTasks(infos)
+
+
+def test_collect_pc_with_fake_store_and_fake_tasks(tmp_path):
+    store = FakeStore()
+    collect_pc(store, JOBS, make_local(tmp_path), tasks(), NOW, local_tz=TZ)
+    runs = store.rows("job_runs")
+    assert len(runs) > 50
+    by = {(r["job_id"], r["started_at"]): r for r in runs}
+    dp = by[("daily_pipelines", "2026-12-08T07:00:00+00:00")]  # aligned to the 07:00 UTC schedule
+    assert (dp["status"], dp["n_fail"], dp["cause"]) == ("partial", 7, "OTHER")
+    assert dp["finished_at"] is not None  # from the report file's modified time
+    uni = by[("universe_prices", "2026-12-09T00:00:00+00:00")]  # 19:00 local on 12-08 = 00:00 UTC 12-09
+    assert (uni["status"], uni["cause"]) == ("failed", "SCHWAB_AUTH")
+    assert any(r["job_id"] == "pipeline_quality:depth_audit" for r in runs)
+    assert any(r["job_id"] == "transcript_pull" for r in runs)
+    assert any(r["job_id"] == "task_watchdog" for r in runs)
+    assert store.rows("heartbeats")[0]["collector"] == "pc"
+
+
+def test_rows_hold_only_allowlisted_fields(tmp_path):
+    store = FakeStore()
+    collect_pc(store, JOBS, make_local(tmp_path), tasks(), NOW, local_tz=TZ)
+    for table, rows in store.tables.items():
+        for r in rows.values():
+            for v in r.values():
+                assert "zande" not in str(v).lower() and str(tmp_path) not in str(v), (table, v)
+
+
+def test_task_crash_without_log_line_is_failed(tmp_path):
+    store = FakeStore()
+    crashed = {"ClaudeAuto-PipelineExplorerScan": (datetime(2026, 12, 8, 16, 30, tzinfo=UTC), 2147946720)}
+    collect_pc(store, JOBS, make_local(tmp_path), tasks(**crashed), NOW, local_tz=TZ)
+    r = [x for x in store.rows("job_runs") if x["job_id"] == "explorer_scan"]
+    assert [(x["status"], x["source"], x["cause"]) for x in r] == [("failed", "task_scheduler", "OTHER")]
+
+
+def test_task_ok_without_log_is_ok_run(tmp_path):
+    store = FakeStore()
+    ok = {"ClaudeAuto-PipelineExplorerScan": (datetime(2026, 12, 8, 16, 30, tzinfo=UTC), 0)}
+    collect_pc(store, JOBS, make_local(tmp_path), tasks(**ok), NOW, local_tz=TZ)
+    r = [x for x in store.rows("job_runs") if x["job_id"] == "explorer_scan"]
+    assert [x["status"] for x in r] == ["ok"]
+
+
+def test_token_store_read_only_and_expiry_is_issued_plus_7d(tmp_path):
+    store = FakeStore()
+    local = make_local(tmp_path)
+    before = Path(local["schwab_token_path"]).read_bytes()
+    collect_pc(store, JOBS, local, tasks(), NOW, local_tz=TZ)
+    [c] = store.rows("credentials")
+    assert c["name"] == "schwab"
+    assert c["issued"] == "2026-11-20T21:19:00+00:00"
+    assert c["expires"] == "2026-11-27T21:19:00+00:00"
+    assert Path(local["schwab_token_path"]).read_bytes() == before
+
+
+def test_quota_disk_and_daily_storage_sizes(tmp_path):
+    store = FakeStore()
+    collect_pc(store, JOBS, make_local(tmp_path), tasks(), NOW, local_tz=TZ)
+    [q] = store.rows("quotas")
+    assert (q["name"], q["day"], q["used"], q["budget"]) == ("alpha_vantage", "2026-12-08", 20, 20)
+    names = {r["name"] for r in store.rows("resources")}
+    assert {"disk_free_gb", "fdp_storage_raw_gb", "fdp_storage_iceberg_gb", "fdp_storage_curated_gb"} <= names
+    n = len(store.rows("resources"))
+    collect_pc(store, JOBS, make_local(tmp_path / "again"), tasks(), NOW + timedelta(minutes=5), local_tz=TZ)
+    sizes = [r for r in store.rows("resources") if r["name"].startswith("fdp_storage_")]
+    assert len(sizes) == 3  # once per UTC day
+    assert len(store.rows("resources")) == n + 1  # one more disk_free reading
+
+
+def test_gap_recorded_when_pc_was_silent(tmp_path):
+    store = FakeStore()
+    store.heartbeat("pc", NOW - timedelta(hours=10))
+    collect_pc(store, JOBS, make_local(tmp_path), tasks(), NOW, local_tz=TZ)
+    [g] = store.rows("collector_gaps")
+    started = (NOW - timedelta(hours=10)).isoformat()
+    assert (g["collector"], g["started"], g["ended"]) == ("pc", started, NOW.isoformat())
+
+
+def test_missing_token_store_is_skipped(tmp_path):
+    store = FakeStore()
+    local = make_local(tmp_path)
+    Path(local["schwab_token_path"]).unlink()
+    collect_pc(store, JOBS, local, tasks(), NOW, local_tz=TZ)
+    assert store.rows("credentials") == []
+    assert store.rows("heartbeats")
