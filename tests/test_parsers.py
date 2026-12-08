@@ -48,7 +48,10 @@ def test_quota_is_partial_quota():
 
 
 def test_ok_with_note_has_no_cause():
-    line = "2026-07-31 | OK (manual rerun after DNS outage) |   3 PASS  |  0 FAIL  |  0 SKIP  |  3 validation warning(s)\n"
+    line = (
+        "2026-07-31 | OK (manual rerun after DNS outage) |   3 PASS  |  0 FAIL  |  0 SKIP  |"
+        "  3 validation warning(s)\n"
+    )
     [r] = parse_summary_log(line, "acc", TZ)
     assert (r.status, r.cause, r.n_pass) == ("ok", None, 3)
 
