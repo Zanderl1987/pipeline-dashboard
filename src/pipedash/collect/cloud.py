@@ -20,7 +20,7 @@ from pipedash.model import JobRun
 from pipedash.registry import Job
 
 BACKFILL = timedelta(days=90)
-RECENT = timedelta(days=2)
+OVERLAP = timedelta(days=1)
 SKIP_STATES = {"PENDING", "QUEUED", "RUNNING", "TERMINATING", "BLOCKED", "WAITING_FOR_RETRY"}
 GH_API = "https://api.github.com"
 
@@ -188,20 +188,23 @@ def fetch_gh_runs(session, repo: str, workflow: str, since: datetime) -> list[di
 
 # ---------------------------------------------------------------- sections
 
-def _since(store, source: str, now: datetime) -> datetime:
-    return now - (RECENT if store.select("job_runs", ["job_id"], since=now - BACKFILL,
-                                         where={"source": source}) else BACKFILL)
+def _since(store, section: str, now: datetime) -> datetime:
+    """From a day before this source was last read successfully (so an outage is filled in), at most 90 days."""
+    rows = store.select("heartbeats", ["last_seen"], where={"collector": section})
+    if not rows:
+        return now - BACKFILL
+    return max(now - BACKFILL, _ts(rows[0]["last_seen"]) - OVERLAP)
 
 
 def _collect_dbx(store, jobs: list[Job], now: datetime, ctx: Ctx) -> None:
     ids = {int(j.source["job_id"]): j.id for j in jobs if j.runs_on == "databricks"}
-    since = _since(store, "dbx", now)
+    since = _since(store, "cloud:dbx", now)
     runs = dbx_runs_to_jobruns(fetch_dbx_runs(ctx.session, ctx.host, int(since.timestamp() * 1000)), ids)
     store.upsert("job_runs", [run_row(r) for r in runs])
 
 
 def _collect_gh(store, jobs: list[Job], now: datetime, ctx: Ctx) -> None:
-    since = _since(store, "gh", now)
+    since = _since(store, "cloud:gh", now)
 
     def jobs_for_run(run: dict) -> list[dict]:
         r = ctx.gh_session.get(run["jobs_url"], timeout=60)
@@ -216,7 +219,7 @@ def _collect_gh(store, jobs: list[Job], now: datetime, ctx: Ctx) -> None:
 
 
 def _collect_hf(store, jobs: list[Job], now: datetime, ctx: Ctx) -> None:
-    from pipedash.hfscan import backfill_changes, changed_datasets, scan_dataset
+    from pipedash.hfscan import backfill_changes, changed_datasets, scan_dataset, with_history
 
     state = {r["dataset"]: r["last_commit"] for r in store.select("scan_state", ["dataset", "last_commit"])}
     repo_of = ctx.datasets
@@ -227,11 +230,14 @@ def _collect_hf(store, jobs: list[Job], now: datetime, ctx: Ctx) -> None:
         label = label_of[repo]
         if label not in state:
             store.upsert("table_snapshots", backfill_changes(ctx.hf_api, repo, label, now))
+        prior = store.select("table_snapshots", ["table_path", "scanned_at", "last_changed", "rows", "schema_hash"],
+                             where={"dataset": label})
         hist: dict[str, list[datetime]] = {}
-        for r in store.select("table_snapshots", ["table_path", "last_changed"], where={"dataset": label}):
+        for r in prior:
             if r["last_changed"]:
                 hist.setdefault(r["table_path"], []).append(_ts(r["last_changed"]))
-        store.upsert("table_snapshots", scan_dataset(ctx.hf_api, ctx.hf_fs, repo, label, sha, now, hist))
+        rows = scan_dataset(ctx.hf_api, ctx.hf_fs, repo, label, sha, now, hist)
+        store.upsert("table_snapshots", with_history(rows, prior))
         store.upsert("scan_state", [{"dataset": label, "last_commit": sha, "scanned_at": now.isoformat()}])
         for j in (j for j in jobs if j.runs_on == "manual" and j.source.get("hf_dataset") == repo):
             commits = ctx.hf_api.list_repo_commits(repo, repo_type="dataset")
@@ -259,22 +265,40 @@ def _collect_models(store, models_cfg: list[dict], now: datetime, ctx: Ctx) -> N
                                 "unit": "flag"}])
 
 
-def _section(name: str, fn: Callable[[], None]) -> None:
+def _section(name: str, fn: Callable[[], None]) -> bool:
     try:
         fn()
+        return True
     except Exception as exc:  # noqa: BLE001 - one broken source must not stop the others or the heartbeat
         print(f"[cloud collector] {name} failed: {type(exc).__name__}", file=sys.stderr)
+        return False
 
 
 def collect_cloud(store, jobs: list[Job], models_cfg: list[dict], now: datetime, ctx: Ctx | None) -> None:
-    _section("databricks", lambda: _collect_dbx(store, jobs, now, ctx))
-    _section("github", lambda: _collect_gh(store, jobs, now, ctx))
-    _section("huggingface", lambda: _collect_hf(store, jobs, now, ctx))
-    _section("mlflow", lambda: _collect_models(store, models_cfg, now, ctx))
+    """Each source that was read successfully gets its own heartbeat ("cloud:dbx", ...), so one failing
+    source shows as unknown on the page instead of hiding behind the collector's heartbeat."""
+    parts: list[tuple[str, Callable[[], None]]] = [
+        ("dbx", lambda: _collect_dbx(store, jobs, now, ctx)),
+        ("gh", lambda: _collect_gh(store, jobs, now, ctx)),
+        ("hf", lambda: _collect_hf(store, jobs, now, ctx)),
+        ("mlflow", lambda: _collect_models(store, models_cfg, now, ctx)),
+    ]
+    for name, fn in parts:
+        if _section(name, fn):
+            store.heartbeat(f"cloud:{name}", now)
     store.heartbeat("cloud", now)
 
 
 def main() -> None:
+    """The Actions log is public: an unexpected failure prints its type only, never its message."""
+    try:
+        _main()
+    except Exception as exc:  # noqa: BLE001
+        print(f"[cloud collector] stopped: {type(exc).__name__}", file=sys.stderr)
+        sys.exit(1)
+
+
+def _main() -> None:
     from pathlib import Path
 
     import requests

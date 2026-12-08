@@ -105,7 +105,14 @@ def _log_runs(job: Job, key: str, local: dict, tz: ZoneInfo, now: datetime) -> l
     runs = PARSERS[kind](f.read_text(encoding="utf-8", errors="replace"), job_id, tz)
     if kind == "summary":
         runs = [replace(r, finished_at=_finished_at(root, key, r, tz)) for r in runs]
-        runs = [_align(job, r, tz, now) for r in runs]
+        taken: set[datetime] = set()
+        aligned = []
+        for r in sorted(runs, key=lambda x: x.started_at):
+            a = _align(job, r, tz, now)
+            # A rerun the morning after a failure aligns to the same slot as that failure: keep it on its own day.
+            aligned.append(r if a.started_at in taken else a)
+            taken.add(aligned[-1].started_at)
+        runs = aligned
     return runs
 
 
@@ -152,8 +159,9 @@ def _resources(store, local: dict, now: datetime) -> list[dict]:
     storage = (local.get("disk_paths") or {}).get("fdp_storage")
     if not storage or not Path(storage).exists():
         return out
-    out.append({"name": "disk_free_gb", "measured_at": _iso(now),
-                "value": round(shutil.disk_usage(storage).free / 1e9, 2), "unit": "GB"})
+    if not store.select("resources", ["name"], since=now - timedelta(minutes=55), where={"name": "disk_free_gb"}):
+        out.append({"name": "disk_free_gb", "measured_at": _iso(now),  # hourly: keeps the app's load small
+                    "value": round(shutil.disk_usage(storage).free / 1e9, 2), "unit": "GB"})
     midnight = datetime.combine(now.astimezone(UTC).date(), time(0), tzinfo=UTC)
     if not store.select("resources", ["name"], since=midnight, where={"name": "fdp_storage_raw_gb"}):
         for part in STORAGE_PARTS:
@@ -187,14 +195,16 @@ def maybe_reenable_workflow(store, now: datetime, token: str | None) -> None:
         store.upsert("resources", [row])
 
 
-def _section(name: str, fn: Callable[[], None]) -> None:
+def _section(name: str, fn: Callable[[], None]) -> bool:
     """Run one part of the collection; a failure is reported locally (type only) and the rest goes on."""
     try:
         fn()
+        return True
     except Exception as exc:  # noqa: BLE001 - one broken source must not stop the heartbeat
         print(f"[pc collector] {name} failed: {type(exc).__name__}", file=sys.stderr)
         if os.environ.get("PIPEDASH_DEBUG"):
             traceback.print_exc()
+        return False
 
 
 def collect_pc(
@@ -226,7 +236,8 @@ def collect_pc(
         if f.exists() and (b := parse_av_budget(f.read_text(encoding="utf-8", errors="replace"))):
             store.upsert("quotas", [{"name": "alpha_vantage", "day": b[0].isoformat(), "used": b[1], "budget": b[2]}])
 
-    _section("runs", runs)
+    if _section("runs", runs):
+        store.heartbeat("pc:runs", now)  # its own heartbeat: a failing log read shows as unknown, not ok
     _section("credentials", lambda: store.upsert("credentials", _credentials(local)))
     _section("quota", quota)
     _section("resources", lambda: store.upsert("resources", _resources(store, local, now)))

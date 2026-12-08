@@ -4,13 +4,16 @@ from __future__ import annotations
 
 import statistics
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from pipedash.app.data import Snapshot
 from pipedash.app.theme import CAUSE_LABEL, CRED_LABEL, QUOTA_LABEL, SEVERITY, STATUS_COLOR, age
 from pipedash.causes import Cause, fix_text
 from pipedash.model import JobRun
 from pipedash.status import HEARTBEAT_LIMITS, apply_acks, incidents, job_state, missed_runs
+
+SECTION_LABEL = {"cloud:dbx": "Databricks", "cloud:gh": "GitHub Actions", "cloud:hf": "Hugging Face",
+                 "cloud:mlflow": "MLflow", "pc:runs": "job logs"}
 
 
 @dataclass(frozen=True)
@@ -107,8 +110,11 @@ def _strip(snap: Snapshot, now: datetime) -> list[str]:
     for q in snap.quotas:
         if q["name"] not in latest or str(q["day"]) > str(latest[q["name"]]["day"]):
             latest[q["name"]] = q
+    hit = {r.started_at.date() for r in snap.runs if r.cause == Cause.QUOTA}
     for q in latest.values():
-        if q["used"] >= q["budget"]:
+        day = date.fromisoformat(str(q["day"]))
+        # The pacing job spends its whole budget by design: warn only when the limit stopped a run.
+        if q["used"] >= q["budget"] and any(abs((d - day).days) <= 1 for d in hit):
             out.append(f"{QUOTA_LABEL.get(q['name'], q['name'])}: {q['used']}/{q['budget']} calls used on {q['day']}")
     return out
 
@@ -132,8 +138,14 @@ def _heartbeat(snap: Snapshot, who: str, label: str, now: datetime) -> tuple[str
     seen = snap.heartbeats.get(who)
     if seen is None:
         return f"{label}: never reported", True
-    stale = now - seen > timedelta(minutes=HEARTBEAT_LIMITS[who])
-    return (f"{label}: last reported {age(now - seen)} ago" + (" — its jobs show Unknown" if stale else "")), stale
+    limit = timedelta(minutes=HEARTBEAT_LIMITS[who])
+    stale = now - seen > limit
+    line = f"{label}: last reported {age(now - seen)} ago" + (" — its jobs show Unknown" if stale else "")
+    failing = sorted(SECTION_LABEL.get(k, k) for k, t in snap.heartbeats.items()
+                     if k.startswith(f"{who}:") and now - t > limit)
+    if failing and not stale:
+        line += f" — not reading {', '.join(failing)}; those jobs show Unknown"
+    return line, stale or bool(failing)
 
 
 def health_view(snap: Snapshot, now: datetime) -> HealthView:

@@ -39,7 +39,9 @@ class Store:
         self.client = client
 
     def upsert(self, table: str, rows: list[dict]) -> None:
+        """Insert or update. A key repeated in one batch would make Postgres reject the batch: the last wins."""
         conflict = ",".join(PRIMARY_KEYS[table])
+        rows = list({tuple(r[k] for k in PRIMARY_KEYS[table]): r for r in rows}.values())
         for i in range(0, len(rows), 500):
             self.client.table(table).upsert(rows[i : i + 500], on_conflict=conflict).execute()
 
@@ -56,7 +58,10 @@ class Store:
                 q = q.gte(TIME_COLUMN[table], since.isoformat())
             for k, v in (where or {}).items():
                 q = q.eq(k, v)
-            page = q.order(TIME_COLUMN[table]).range(start, start + PAGE - 1).execute().data
+            q = q.order(TIME_COLUMN[table])
+            for k in (k for k in PRIMARY_KEYS[table] if k != TIME_COLUMN[table]):
+                q = q.order(k)  # ties on time must not shift rows between pages
+            page = q.range(start, start + PAGE - 1).execute().data
             out += page
             if len(page) < PAGE:
                 return out

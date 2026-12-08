@@ -75,6 +75,25 @@ def schema_changes(prev: dict[str, str], cur: dict[str, str]) -> list[str]:
     return sorted(t for t, h in cur.items() if t in prev and prev[t] != h)
 
 
+def with_history(rows: list[dict], prior: list[dict]) -> list[dict]:
+    """Add each table's row-count range over earlier scans and whether its schema changed since the last one."""
+    counts: dict[str, list[int]] = {}
+    last_schema: dict[str, tuple[str, str]] = {}
+    for p in prior:
+        path = p["table_path"]
+        if p.get("rows") is not None:
+            counts.setdefault(path, []).append(int(p["rows"]))
+        if p.get("schema_hash") and (path not in last_schema or str(p["scanned_at"]) > last_schema[path][0]):
+            last_schema[path] = (str(p["scanned_at"]), p["schema_hash"])
+    out = []
+    for r in rows:
+        c = counts.get(r["table_path"], [])
+        prev = last_schema.get(r["table_path"], ("", None))[1]
+        out.append({**r, "rows_lo": min(c) if c else None, "rows_hi": max(c) if c else None, "rows_n": len(c),
+                    "schema_changed": bool(prev and r.get("schema_hash") and prev != r["schema_hash"])})
+    return out
+
+
 def _max_stat(md, i):
     best = None
     for g in range(md.num_row_groups):

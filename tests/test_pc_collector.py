@@ -66,7 +66,7 @@ def test_collect_pc_with_fake_store_and_fake_tasks(tmp_path):
     assert (uni["status"], uni["cause"]) == ("failed", "SCHWAB_AUTH")
     assert any(r["job_id"] == "pipeline_quality:depth_audit" for r in runs)
     assert any(r["job_id"] == "transcript_pull" for r in runs)
-    assert store.rows("heartbeats")[0]["collector"] == "pc"
+    assert "pc" in {r["collector"] for r in store.rows("heartbeats")}
 
 
 def test_rows_hold_only_allowlisted_fields(tmp_path):
@@ -117,7 +117,9 @@ def test_quota_disk_and_daily_storage_sizes(tmp_path):
     collect_pc(store, JOBS, make_local(tmp_path / "again"), tasks(), NOW + timedelta(minutes=5), local_tz=TZ)
     sizes = [r for r in store.rows("resources") if r["name"].startswith("fdp_storage_")]
     assert len(sizes) == 3  # once per UTC day
-    assert len(store.rows("resources")) == n + 1  # one more disk_free reading
+    assert len(store.rows("resources")) == n  # disk free is read hourly, not every 5 minutes
+    collect_pc(store, JOBS, make_local(tmp_path / "later"), tasks(), NOW + timedelta(minutes=61), local_tz=TZ)
+    assert len(store.rows("resources")) == n + 1
 
 
 def test_gap_recorded_when_pc_was_silent(tmp_path):
@@ -168,3 +170,26 @@ def test_watchdog_log_lines_are_not_runs(tmp_path):
     collect_pc(store, JOBS, make_local(tmp_path), tasks(**hourly), NOW, local_tz=TZ)
     wd = [r for r in store.rows("job_runs") if r["job_id"] == "task_watchdog"]
     assert wd and {r["source"] for r in wd} == {"task_scheduler"}
+
+
+def test_morning_rerun_after_failed_evening_keeps_both_runs(tmp_path):
+    # 12-07 19:00 local run failed; a hand rerun at 12-08 ~09:00 succeeded. Both lines would align to the
+    # same scheduled slot: one upsert batch with a repeated key is rejected by Postgres.
+    local = make_local(tmp_path)
+    q = Path(local["fdp_root"]) / "storage" / "quality_reports"
+    log = "2026-12-07 | FAIL | SCHWAB RE-AUTH REQUIRED\n2026-12-08 | OK | 5 PASS\n"
+    (q / "universe_prices_summary_log.txt").write_text(log, encoding="utf-8")
+    store = FakeStore()
+    collect_pc(store, JOBS, local, tasks(), datetime(2026, 12, 8, 15, 0, tzinfo=UTC), local_tz=TZ)
+    got = sorted((r["started_at"], r["status"]) for r in store.rows("job_runs") if r["job_id"] == "universe_prices")
+    assert got == [("2026-12-08T00:00:00+00:00", "failed"), ("2026-12-08T05:00:00+00:00", "ok")]
+
+
+def test_failing_runs_section_has_no_fresh_section_heartbeat(tmp_path):
+    store = FakeStore()
+    local = make_local(tmp_path)
+    collect_pc(store, JOBS, local, tasks(), NOW, local_tz=TZ)
+    assert {r["collector"] for r in store.rows("heartbeats")} >= {"pc", "pc:runs"}
+    store2 = FakeStore()
+    collect_pc(store2, JOBS, {**local, "fdp_root": 123}, tasks(), NOW, local_tz=TZ)  # runs section crashes
+    assert "pc:runs" not in {r["collector"] for r in store2.rows("heartbeats")}

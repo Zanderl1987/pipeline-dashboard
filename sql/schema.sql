@@ -57,6 +57,10 @@ create table if not exists table_snapshots (
   status text,
   changes int,
   median_gap_days double precision,
+  rows_lo bigint,
+  rows_hi bigint,
+  rows_n int,
+  schema_changed boolean,
   primary key (dataset, table_path, scanned_at)
 );
 

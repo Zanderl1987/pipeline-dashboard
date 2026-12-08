@@ -47,7 +47,21 @@ def test_ok_rows_are_gray():
 def test_expired_credential_and_full_quota_in_strip():
     v = health_view(snap(), NOW)
     assert any("Schwab" in s and "expired" in s for s in v.strip)
-    assert any("Alpha Vantage" in s and "20/20" in s for s in v.strip)
+    assert not any("Alpha Vantage" in s for s in v.strip)  # the pacing job spends its budget by design
+
+
+def test_quota_in_strip_only_when_it_stopped_a_run():
+    from app_fixtures import NOW, ROOT, rows
+
+    from pipedash.app.data import build_snapshot
+    from pipedash.registry import load_jobs
+
+    r = rows()
+    r["job_runs"].append({"job_id": "av_earnings_pacing", "started_at": NOW.replace(hour=15).isoformat(),
+                          "finished_at": None, "status": "partial", "cause": "QUOTA", "source": "summary_log"})
+    s = build_snapshot(r, load_jobs(ROOT / "config" / "jobs.yaml"), NOW)
+    v = health_view(s, NOW)
+    assert any("Alpha Vantage" in x and "20/20" in x for x in v.strip)
 
 
 def test_stale_pc_heartbeat_shown_and_rows_unknown():
@@ -92,3 +106,16 @@ def test_chronic_partial_card_says_some_steps_failing():
     v = health_view(build_snapshot(r, load_jobs(ROOT / "config" / "jobs.yaml"), NOW), NOW)
     card = next(c for c in v.cards if "Nightly pipelines (all stages)" in c.jobs)
     assert card.label == "Some steps failing (latest run: 7 of 103)"
+
+
+def test_heartbeat_line_names_a_source_that_stopped_updating():
+    from app_fixtures import ROOT, rows
+
+    from pipedash.app.data import build_snapshot
+    from pipedash.registry import load_jobs
+
+    r = rows()
+    r["heartbeats"] += [{"collector": "cloud:dbx", "last_seen": (NOW - timedelta(days=2)).isoformat()},
+                        {"collector": "cloud:gh", "last_seen": (NOW - timedelta(minutes=20)).isoformat()}]
+    v = health_view(build_snapshot(r, load_jobs(ROOT / "config" / "jobs.yaml"), NOW), NOW)
+    assert v.cloud_stale and "Databricks" in v.cloud_line and "GitHub" not in v.cloud_line

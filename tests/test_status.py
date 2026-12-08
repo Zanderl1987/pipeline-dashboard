@@ -154,3 +154,24 @@ def test_incident_cause_follows_latest_failure():
             run("daily", t(3), "failed", Cause.SCHWAB_AUTH)]
     [inc] = incidents(runs)
     assert (inc.cause, inc.opened_at, inc.closed_at) == (Cause.SCHWAB_AUTH, t(1), None)
+
+
+def test_stale_cloud_collector_does_not_invent_missed_runs():
+    # The collector stopped looking on 12-05: Databricks runs since then are unknown, not missed.
+    runs = [run("dbx", t(4, 16), "ok"), run("dbx", t(5, 16), "ok")]
+    assert missed_runs(DBX, runs, {"cloud": t(5, 17)}, NOW) == []
+
+
+def test_failing_source_makes_its_jobs_unknown_without_missed_runs():
+    runs = [run("dbx", t(4, 16), "ok"), run("dbx", t(5, 16), "ok")]
+    hb = {"cloud": NOW - timedelta(minutes=5), "cloud:dbx": t(5, 17)}
+    assert missed_runs(DBX, runs, hb, NOW) == []
+    s = job_state(DBX, runs, hb, NOW)
+    assert (s.status, s.unknown_since) == ("unknown", t(5, 17))
+
+
+def test_failing_pc_log_reading_is_unknown_not_missed():
+    runs = [run("daily", t(5), "ok")]
+    hb = {"pc": NOW - timedelta(minutes=2), "pc:runs": t(5, 9)}
+    assert missed_runs(DAILY_WIN, runs, hb, NOW) == []
+    assert job_state(DAILY_WIN, runs, hb, NOW).status == "unknown"

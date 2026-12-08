@@ -128,7 +128,7 @@ def test_one_source_failure_does_not_stop_heartbeat(monkeypatch):
     monkeypatch.setattr(cloud, "_collect_models", lambda *a, **k: None)
     store = FakeStore()
     collect_cloud(store, JOBS, [], NOW, ctx=None)
-    assert store.rows("heartbeats")[0]["collector"] == "cloud"
+    assert "cloud" in {r["collector"] for r in store.rows("heartbeats")}
 
 
 def test_mlflow_skipped_when_no_new_run(monkeypatch):
@@ -158,3 +158,66 @@ def test_manual_job_keeps_newest_publish_even_when_old():
     recent = [NS(created_at=datetime(2026, 12, 5, tzinfo=UTC)), NS(created_at=datetime(2026, 11, 1, tzinfo=UTC))]
     assert len(manual_runs("x", recent, NOW)) == 2
     assert all(r.source == "hf" and r.status == "ok" for r in manual_runs("x", recent, NOW))
+
+
+def _snap_row(at, rows, schema, path="t.parquet"):
+    return {"dataset": "fdp", "table_path": path, "scanned_at": at.isoformat(), "rows": rows,
+            "data_through": None, "last_changed": at.isoformat(), "schema_hash": schema, "size_mb": 1.0,
+            "status": "on schedule", "changes": 3, "median_gap_days": 1.0}
+
+
+def test_hf_rescan_records_row_range_and_schema_change(monkeypatch):
+    from datetime import timedelta
+
+    from pipedash import hfscan
+
+    store = FakeStore()
+    store.upsert("scan_state", [{"dataset": "fdp", "last_commit": "old", "scanned_at": NOW.isoformat()}])
+    store.upsert("table_snapshots", [_snap_row(NOW - timedelta(days=d), 900 + 20 * d, "a") for d in range(1, 11)])
+    store.upsert("table_snapshots", [_snap_row(NOW - timedelta(days=200), None, None)])  # backfill row: no counts
+    monkeypatch.setattr(hfscan, "changed_datasets", lambda api, repos, last: {"u/fdp": "new"})
+    monkeypatch.setattr(hfscan, "scan_dataset", lambda *a, **k: [_snap_row(NOW, 1000, "b"),
+                                                                 _snap_row(NOW, 5, "c", path="new.parquet")])
+    cloud._collect_hf(store, [], NOW, cloud.Ctx(session=None, host="h", me="m", datasets={"fdp": "u/fdp"}))
+    cur = {r["table_path"]: r for r in store.rows("table_snapshots") if r["scanned_at"] == NOW.isoformat()}
+    t = cur["t.parquet"]
+    assert (t["rows_lo"], t["rows_hi"], t["rows_n"], t["schema_changed"]) == (920, 1100, 10, True)
+    n = cur["new.parquet"]
+    assert (n["rows_lo"], n["rows_hi"], n["rows_n"], n["schema_changed"]) == (None, None, 0, False)
+
+
+def test_each_source_writes_its_own_heartbeat(monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("down")
+
+    monkeypatch.setattr(cloud, "_collect_dbx", boom)
+    monkeypatch.setattr(cloud, "_collect_gh", lambda *a, **k: None)
+    monkeypatch.setattr(cloud, "_collect_hf", lambda *a, **k: None)
+    monkeypatch.setattr(cloud, "_collect_models", lambda *a, **k: None)
+    store = FakeStore()
+    collect_cloud(store, JOBS, [], NOW, ctx=None)
+    assert {r["collector"] for r in store.rows("heartbeats")} == {"cloud", "cloud:gh", "cloud:hf", "cloud:mlflow"}
+
+
+def test_since_reaches_back_over_a_collector_outage():
+    from datetime import timedelta
+
+    store = FakeStore()
+    assert cloud._since(store, "cloud:dbx", NOW) == NOW - timedelta(days=90)  # first run: backfill
+    store.heartbeat("cloud:dbx", NOW - timedelta(days=5))
+    assert cloud._since(store, "cloud:dbx", NOW) == NOW - timedelta(days=6)
+    store.heartbeat("cloud:dbx", NOW - timedelta(days=300))
+    assert cloud._since(store, "cloud:dbx", NOW) == NOW - timedelta(days=90)
+
+
+def test_unexpected_failure_prints_type_only(monkeypatch, capsys):
+    import pytest
+
+    for k in ("DATABRICKS_TOKEN", "DATABRICKS_HOST", "SUPABASE_URL"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("SUPABASE_SERVICE_KEY", "secret-value-xyz")
+    with pytest.raises(SystemExit) as e:
+        cloud.main()
+    assert e.value.code == 1
+    err = capsys.readouterr().err
+    assert "KeyError" in err and "DATABRICKS" not in err and "Traceback" not in err and "secret" not in err

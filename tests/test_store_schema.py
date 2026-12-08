@@ -35,3 +35,51 @@ def test_select_rejects_star():
     s = Store("https://example.supabase.co", "a.b.c", client=object())
     with pytest.raises(ValueError):
         s.select("job_runs", ["*"])
+
+
+def test_app_reads_only_columns_that_exist():
+    from fakes import SCHEMA
+
+    from pipedash.app.data import COLUMNS
+
+    for table, cols in COLUMNS.items():
+        assert set(cols) <= SCHEMA[table], (table, set(cols) - SCHEMA[table])
+
+
+class _Query:
+    def __init__(self, log, rows):
+        self.log, self.rows = log, rows
+
+    def __getattr__(self, name):
+        def call(*a, **k):
+            self.log.append((name, a, k))
+            return self
+        return call
+
+    def execute(self):
+        from types import SimpleNamespace
+        return SimpleNamespace(data=self.rows)
+
+
+class _Client:
+    def __init__(self, rows=()):
+        self.log, self.rows = [], list(rows)
+
+    def table(self, name):
+        return _Query(self.log, self.rows)
+
+
+def test_upsert_sends_each_key_once_newest_wins():
+    c = _Client()
+    a = {"job_id": "j", "started_at": "2026-12-08T00:00:00+00:00", "source": "s", "status": "failed"}
+    b = {**a, "status": "ok"}
+    Store("u", "k", client=c).upsert("job_runs", [a, b])
+    [(_, (sent,), _)] = [x for x in c.log if x[0] == "upsert"]
+    assert sent == [b]
+
+
+def test_select_pages_in_a_stable_order():
+    c = _Client()
+    Store("u", "k", client=c).select("job_runs", ["job_id"])
+    orders = [a[0] for name, a, _ in c.log if name == "order"]
+    assert orders == ["started_at", "job_id", "source"]

@@ -17,6 +17,8 @@ HEARTBEAT_LIMITS = {"pc": 15, "cloud": 75}  # minutes; mirrors config/settings.y
 MISSED_GRACE = timedelta(minutes=120)
 LOOKBACK = timedelta(days=14)
 COLLECTOR_FOR = {"windows": "pc", "databricks": "cloud", "github": "cloud", "manual": "cloud"}
+# Each collector also writes a heartbeat per source it reads, only when that read succeeded.
+SECTION_FOR = {"windows": "pc:runs", "databricks": "cloud:dbx", "github": "cloud:gh", "manual": "cloud:hf"}
 _ACK_FIELD = {"no_data": "n_no_data", "warnings": "n_warn", "fail": "n_fail", "skip": "n_skip"}
 
 Gap = tuple[datetime, datetime]
@@ -43,6 +45,12 @@ def _in_gaps(t: datetime, gaps: Iterable[Gap]) -> bool:
     return any(a <= t <= b for a, b in gaps)
 
 
+def looked_at(job: Job, heartbeats: dict[str, datetime]) -> datetime | None:
+    """When the job's source was last read: its own source's heartbeat, else its collector's."""
+    sec = heartbeats.get(SECTION_FOR[job.runs_on])
+    return sec if sec is not None else heartbeats.get(COLLECTOR_FOR[job.runs_on])
+
+
 def missed_runs(
     job: Job,
     runs: Sequence[JobRun],
@@ -50,7 +58,9 @@ def missed_runs(
     now: datetime,
     gaps: Sequence[Gap] = (),
 ) -> list[JobRun]:
-    """Scheduled times since the job's first known run with no run near them."""
+    """Scheduled times since the job's first known run with no run near them. Only times the collector has
+    looked past count: while a source is not being read, its jobs are unknown, not missed. The exception is
+    the PC being off, which is itself the cause (PC_OFF)."""
     if not job.schedule or not runs:
         return []
     mine = sorted(r.started_at for r in runs if r.job_id == job.id)
@@ -60,12 +70,15 @@ def missed_runs(
     collector = COLLECTOR_FOR[job.runs_on]
     all_gaps = list(gaps)
     hb = heartbeats.get(collector)
-    if job.runs_on == "windows" and hb is not None and now - hb > timedelta(minutes=HEARTBEAT_LIMITS["pc"]):
+    pc_off_now = job.runs_on == "windows" and hb is not None and now - hb > timedelta(minutes=HEARTBEAT_LIMITS["pc"])
+    if pc_off_now:
         all_gaps.append((hb, now))
+    seen = looked_at(job, heartbeats)
+    cutoff = now if pc_off_now or seen is None else min(now, seen)
     start = max(mine[0], now - LOOKBACK)
     it = _cron(job, start)
     out = []
-    while (s := it.get_next(datetime)) <= now - window:
+    while (s := it.get_next(datetime)) <= cutoff - window:
         if any(s - timedelta(minutes=60) <= r <= s + window for r in mine):
             continue
         pc_off = job.runs_on == "windows" and _in_gaps(s, all_gaps)
@@ -91,8 +104,12 @@ def job_state(
     next_run = _cron(job, now).get_next(datetime) if job.schedule else None
     collector = COLLECTOR_FOR[job.runs_on]
     hb = heartbeats.get(collector)
-    if hb is None or now - hb > timedelta(minutes=limits[collector]):
+    limit = timedelta(minutes=limits[collector])
+    if hb is None or now - hb > limit:
         return JobState("unknown", last, hb, next_run)
+    sec = heartbeats.get(SECTION_FOR[job.runs_on])
+    if sec is not None and now - sec > limit:  # the collector runs, but reading this job's source fails
+        return JobState("unknown", last, sec, next_run)
     if last is None:
         return JobState("unknown", None, None, next_run)
     return JobState(last.status, last, None, next_run)
