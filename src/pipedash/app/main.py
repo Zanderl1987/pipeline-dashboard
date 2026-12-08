@@ -32,7 +32,7 @@ def _cached_snapshot() -> Snapshot:
 
 
 def _pages(load: Callable[[], Snapshot]):
-    from pipedash.app.pages import health
+    from pipedash.app.pages import data, health, limits, models, reliability
 
     def page(render, name):
         def body():
@@ -50,7 +50,11 @@ def _pages(load: Callable[[], Snapshot]):
         body.__name__ = name
         return body
 
-    return [st.Page(page(health.render, "health"), title="Health", url_path="health", default=True)]
+    return [st.Page(page(health.render, "health"), title="Health", url_path="health", default=True),
+            st.Page(page(data.render, "data"), title="Data", url_path="data"),
+            st.Page(page(models.render, "models"), title="Models", url_path="models"),
+            st.Page(page(reliability.render, "reliability"), title="Reliability", url_path="reliability"),
+            st.Page(page(limits.render, "limits"), title="Limits", url_path="limits")]
 
 
 def run(load: Callable[[], Snapshot] | None = None) -> None:
