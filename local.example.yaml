@@ -1,0 +1,6 @@
+# Copy to local.yaml (gitignored) and fill in this machine's paths.
+fdp_root: C:/path/to/financial-data-pipeline
+transcript_root: C:/path/to/earnings_sentiment_tool
+schwab_token_path: C:/path/to/financial-data-pipeline/tokens.db
+disk_paths:
+  fdp_storage: C:/path/to/financial-data-pipeline/storage

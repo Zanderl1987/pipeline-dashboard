@@ -1,0 +1,40 @@
+# Models shown on the Models page. {me} is filled from the DATABRICKS_USER env var at runtime.
+models:
+  - id: shipping_weekly_forecast
+    name: Shipping weekly traffic forecast
+    kind: score
+    experiment: /Users/{me}/shipping_chokepoint_flags
+    run_name: chokepoint_early_flag
+    metric: test_model_mae_all
+    baseline: test_last_week_mae_all
+    baseline_label: "same as last week"
+    better: lower
+  - id: shipping_chokepoint_flag
+    name: Shipping chokepoint early flag
+    kind: score
+    experiment: /Users/{me}/shipping_chokepoint_flags
+    run_name: chokepoint_early_flag
+    ratio: [real_drops_flagged, real_drops]
+    second_metric: false_flag_rate
+    better: higher
+  - id: ctgov_trial_stopping
+    name: Clinical trial stopping model
+    kind: score
+    experiment: /Users/{me}/ctgov_trial_stopping
+    metric: test_average_precision
+    baseline: test_base_rate
+    baseline_label: "base rate"
+    better: higher
+  - id: fdp_spy_vol
+    name: SPY volatility forecast
+    kind: score
+    experiment: /Users/{me}/fdp_spy_vol_forecast
+    metric: oos_rmse
+    baseline_run: "persistence (last 21 days)"
+    baseline_label: "last month's level"
+    better: lower
+  - id: consumer_goods_passthrough
+    name: Consumer goods price pass-through
+    kind: estimates
+    experiment: /Users/{me}/consumer_goods_passthrough
+    fields: [r2, n, alpha, phi]

@@ -1,0 +1,147 @@
+# Jobs the dashboard watches. Logical names only: machine paths live in the uncommitted local.yaml.
+# schedule is cron in UTC (5 fields; day-of-month and day-of-week are ANDed). Windows schedules were
+# converted from each task's trigger, which carries a fixed UTC offset.
+jobs:
+  # ---- Windows Task Scheduler (financial-data-pipeline) ----
+  - id: daily_pipelines
+    name: Nightly pipelines (all stages)
+    pipeline: financial-data-pipeline
+    runs_on: windows
+    schedule: "0 7 * * *"
+    expected_minutes: 420
+    source: {task: ClaudeAuto-DailyPipelines, log: daily_pipelines}
+    acks:
+      - {metric: warnings, max_value: 22, reason: "recurring validation warnings; accepted", review_by: "2027-03-01"}
+  - id: daily_accumulators
+    name: Daily accumulators
+    pipeline: financial-data-pipeline
+    runs_on: windows
+    schedule: "0 13 * * *"
+    expected_minutes: 60
+    source: {task: ClaudeAuto-DailyAccumulators, log: accumulators}
+  - id: universe_prices
+    name: Schwab universe prices
+    pipeline: financial-data-pipeline
+    runs_on: windows
+    schedule: "0 0 * * *"
+    expected_minutes: 270
+    source: {task: SchwabUniverseIncrementalPrices, log: universe_prices}
+  - id: av_earnings_pacing
+    name: Alpha Vantage earnings pacing
+    pipeline: financial-data-pipeline
+    runs_on: windows
+    schedule: "45 14 * * *"
+    expected_minutes: 20
+    source: {task: ClaudeAuto-AVEarningsPacing, log: av_earnings_pacing}
+  - id: fundamentals_hf
+    name: Weekly fundamentals refresh
+    pipeline: financial-data-pipeline
+    runs_on: windows
+    schedule: "0 12 * * 0"
+    expected_minutes: 180
+    source: {task: ClaudeAuto-FundamentalsHFRefresh, log: fundamentals_hf}
+  - id: pipeline_quality
+    name: Weekly data quality check
+    pipeline: financial-data-pipeline
+    runs_on: windows
+    schedule: "30 13 * * 1"
+    expected_minutes: 60
+    source: {task: ClaudeAuto-PipelineQuality, log: validate, extra_logs: [coverage_audit, depth_audit]}
+    acks:
+      - {metric: no_data, max_value: 37, reason: "tables with no rows in validate.py since 2026-11; accepted", review_by: "2027-03-01"}
+  - id: task_watchdog
+    name: Task watchdog (hourly)
+    pipeline: financial-data-pipeline
+    runs_on: windows
+    schedule: "20 * * * *"
+    expected_minutes: 5
+    source: {task: ClaudeAuto-TaskWatchdog, log: task_watchdog}
+  # ---- Windows Task Scheduler (other repos) ----
+  - id: transcript_pull
+    name: Earnings transcript pull
+    pipeline: earnings_sentiment_tool
+    runs_on: windows
+    schedule: "30 14 * * *"
+    expected_minutes: 20
+    source: {task: ClaudeAuto-TranscriptPull, log: transcript_pull}
+  - id: explorer_scan
+    name: Pipeline explorer scan
+    pipeline: pipeline-explorer
+    runs_on: windows
+    # This trigger has no UTC offset: 11:30 local, i.e. 16:30 UTC in winter, 15:30 in summer.
+    schedule: "30 16 * * *"
+    expected_minutes: 30
+    source: {task: ClaudeAuto-PipelineExplorerScan, log: explorer_scan}
+  # ---- GitHub Actions ----
+  - id: shipping_collect
+    name: Shipping daily collect
+    pipeline: ShippingDataPipeline
+    runs_on: github
+    schedule: "0 6 * * *"
+    expected_minutes: 30
+    source: {repo: Zanderl1987/ShippingDataPipeline, workflow: collect.yml}
+  - id: shipping_warning
+    name: Port disruption warnings (weekly)
+    pipeline: ShippingDataPipeline
+    runs_on: github
+    schedule: "0 9 * * 3"
+    expected_minutes: 20
+    source: {repo: Zanderl1987/ShippingDataPipeline, workflow: warning.yml}
+  # ---- Databricks Free Edition jobs ----
+  - id: dbx_monitor
+    name: Databricks pipeline monitor (daily)
+    pipeline: cross-pipeline
+    runs_on: databricks
+    schedule: "0 16 * * *"
+    expected_minutes: 15
+    source: {job_id: 926341528853961}
+  - id: dbx_shipping
+    name: Shipping lakehouse notebook
+    pipeline: ShippingDataPipeline
+    runs_on: databricks
+    schedule: "0 17 * * 1"
+    expected_minutes: 20
+    source: {job_id: 693455827972408}
+  - id: dbx_consumer_goods
+    name: Consumer goods lakehouse notebook
+    pipeline: consumer-goods-price-pipeline
+    runs_on: databricks
+    schedule: "0 17 * * 2"
+    expected_minutes: 20
+    source: {job_id: 939709467507764}
+  - id: dbx_fdp_tour
+    name: Financial data visual tour notebook
+    pipeline: financial-data-pipeline
+    runs_on: databricks
+    schedule: "0 17 * * 5"
+    expected_minutes: 30
+    source: {job_id: 1009391122695311}
+  - id: dbx_str
+    name: STR housing lakehouse notebook (monthly)
+    pipeline: str-housing-pipeline
+    runs_on: databricks
+    schedule: "0 17 1-7 * 3"
+    expected_minutes: 20
+    source: {job_id: 176436228612941}
+  - id: dbx_ctgov
+    name: Clinical trials lakehouse notebook (monthly)
+    pipeline: ClinicalTrialsGovParser
+    runs_on: databricks
+    schedule: "0 17 1-7 * 4"
+    expected_minutes: 20
+    source: {job_id: 128335346998521}
+  # ---- Run by hand, tracked through their published datasets ----
+  - id: consumer_goods_manual
+    name: Consumer goods collection (by hand)
+    pipeline: consumer-goods-price-pipeline
+    runs_on: manual
+    schedule: null
+    expected_minutes: null
+    source: {hf_dataset: ZanderL1337/consumer-goods-price-pipeline}
+  - id: freight_rail_manual
+    name: Freight rail collection (by hand)
+    pipeline: freight-rail-data-pipeline
+    runs_on: manual
+    schedule: null
+    expected_minutes: null
+    source: {hf_dataset: ZanderL1337/freight-rail-data-pipeline}

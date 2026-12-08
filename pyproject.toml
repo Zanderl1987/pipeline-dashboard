@@ -1,0 +1,37 @@
+[project]
+name = "pipedash"
+version = "0.1.0"
+description = "Public health dashboard for a set of personal data pipelines"
+requires-python = ">=3.11"
+dependencies = [
+    "streamlit>=1.40",
+    "plotly>=5.22",
+    "supabase>=2.7",
+    "pyyaml>=6",
+    "croniter>=2",
+    "huggingface_hub>=0.24",
+    "pyarrow>=14",
+    "pandas>=2.1",
+    "requests>=2.31",
+    "python-dotenv>=1",
+]
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pipedash"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,10 @@
+# Time zone of the PC whose logs and Task Scheduler times the PC collector reads.
+local_tz: America/New_York
+# A collector whose heartbeat is older than this many minutes makes its jobs "unknown".
+heartbeat_minutes:
+  pc: 15
+  cloud: 75
+# A scheduled run counts as missed when nothing ran within expected_minutes + this grace.
+missed_grace_minutes: 120
+# Auto-refresh of the app, seconds.
+refresh_seconds: 300
