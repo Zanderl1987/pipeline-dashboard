@@ -1,0 +1,21 @@
+{
+  "/Users/{me}/shipping_chokepoint_flags": [
+    {"info": {"run_id": "s1", "run_name": "chokepoint_early_flag", "start_time": 1796663074754},
+     "data": {"metrics": [{"key": "test_model_mae_all", "value": 0.109}, {"key": "test_last_week_mae_all", "value": 0.1},
+                          {"key": "real_drops_flagged", "value": 3}, {"key": "real_drops", "value": 4},
+                          {"key": "false_flag_rate", "value": 0.0296}]}}],
+  "/Users/{me}/ctgov_trial_stopping": [
+    {"info": {"run_id": "c1", "run_name": "logreg", "start_time": 1796644054219},
+     "data": {"metrics": [{"key": "test_average_precision", "value": 0.28}, {"key": "test_base_rate", "value": 0.166}]}}],
+  "/Users/{me}/fdp_spy_vol_forecast": [
+    {"info": {"run_id": "f1", "run_name": "gradient boosting", "start_time": 1796612078715},
+     "data": {"metrics": [{"key": "oos_rmse", "value": 10.712}]}},
+    {"info": {"run_id": "f2", "run_name": "persistence (last 21 days)", "start_time": 1796612077782},
+     "data": {"metrics": [{"key": "oos_rmse", "value": 9.617}]}},
+    {"info": {"run_id": "f3", "run_name": "VIX (implied)", "start_time": 1796612076756},
+     "data": {"metrics": [{"key": "oos_rmse", "value": 8.44}]}}],
+  "/Users/{me}/consumer_goods_passthrough": [
+    {"info": {"run_id": "g1", "run_name": "area_R30", "start_time": 1796749972298},
+     "data": {"metrics": [{"key": "r2", "value": 0.743}, {"key": "n", "value": 1757}, {"key": "alpha", "value": 0.599},
+                          {"key": "phi", "value": 0.999}, {"key": "ect_1", "value": -0.087}]}}]
+}

@@ -8,3 +8,11 @@ heartbeat_minutes:
 missed_grace_minutes: 120
 # Auto-refresh of the app, seconds.
 refresh_seconds: 300
+# Hugging Face datasets on the Data page: label -> repo.
+hf_datasets:
+  financial-data-pipeline: ZanderL1337/financial-data-pipeline
+  financial-fundamentals: ZanderL1337/financial-fundamentals
+  shipping-data-pipeline: ZanderL1337/shipping-data-pipeline
+  consumer-goods-price-pipeline: ZanderL1337/consumer-goods-price-pipeline
+  port-disruption-warnings: ZanderL1337/port-disruption-warnings
+  freight-rail-data-pipeline: ZanderL1337/freight-rail-data-pipeline
