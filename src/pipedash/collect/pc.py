@@ -13,7 +13,7 @@ import sys
 import traceback
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -74,28 +74,30 @@ def _parse_ts(s: str) -> datetime:
     return d if d.tzinfo else d.replace(tzinfo=UTC)
 
 
-def _align(job: Job, r: JobRun, tz: ZoneInfo) -> JobRun:
-    """Move a date-only run (local midnight) to that local day's scheduled time, if there is one."""
+def _align(job: Job, r: JobRun, tz: ZoneInfo, now: datetime) -> JobRun:
+    """Move a date-only run (local midnight) to its scheduled time: the latest occurrence no later than
+    the end of that local day, when it finished, or now. A log is dated by the day the run finished, so a
+    late start (after the PC woke) can belong to the previous evening's schedule."""
     if not job.schedule:
         return r
     day = r.started_at.astimezone(tz).date()
     lo = datetime.combine(day, time(0), tzinfo=tz).astimezone(UTC)
     hi = datetime.combine(day + timedelta(days=1), time(0), tzinfo=tz).astimezone(UTC)
-    nxt = croniter(job.schedule, lo - timedelta(seconds=1), day_or=False).get_next(datetime)
-    return replace(r, started_at=nxt) if nxt < hi else r
+    cap = min(hi, now, r.finished_at or hi)
+    prev = croniter(job.schedule, cap, day_or=False).get_prev(datetime)
+    return replace(r, started_at=prev) if prev >= lo - timedelta(hours=12) else r
 
 
 def _finished_at(root: Path, key: str, r: JobRun, tz: ZoneInfo) -> datetime | None:
-    day: date = r.started_at.astimezone(tz).date()
-    for d in (day, day + timedelta(days=1)):
-        f = root / QR / f"{key}_{d.isoformat()}.txt"
-        if f.exists():
-            done = datetime.fromtimestamp(f.stat().st_mtime, UTC)
-            return done if done >= r.started_at else None
-    return None
+    day = r.started_at.astimezone(tz).date()
+    f = root / QR / f"{key}_{day.isoformat()}.txt"  # reports carry the same date as their log line
+    if not f.exists():
+        return None
+    done = datetime.fromtimestamp(f.stat().st_mtime, UTC)
+    return done if done >= r.started_at else None
 
 
-def _log_runs(job: Job, key: str, local: dict, tz: ZoneInfo) -> list[JobRun]:
+def _log_runs(job: Job, key: str, local: dict, tz: ZoneInfo, now: datetime) -> list[JobRun]:
     root_key, rel, kind = LOG_FILES[key]
     root = Path(local[root_key])
     f = root / rel
@@ -104,8 +106,8 @@ def _log_runs(job: Job, key: str, local: dict, tz: ZoneInfo) -> list[JobRun]:
     job_id = job.id if key == job.source.get("log") else f"{job.id}:{key}"
     runs = PARSERS[kind](f.read_text(encoding="utf-8", errors="replace"), job_id, tz)
     if kind == "summary":
-        runs = [_align(job, r, tz) for r in runs]
         runs = [replace(r, finished_at=_finished_at(root, key, r, tz)) for r in runs]
+        runs = [_align(job, r, tz, now) for r in runs]
     return runs
 
 
@@ -214,9 +216,9 @@ def collect_pc(
         infos = {i.name: i for i in tasks.read([j.source["task"] for j in win])}
         rows: list[dict] = []
         for job in win:
-            own = _log_runs(job, job.source["log"], local, local_tz) if job.source.get("log") else []
+            own = _log_runs(job, job.source["log"], local, local_tz, now) if job.source.get("log") else []
             for extra in job.source.get("extra_logs", []):
-                rows += [run_row(r) for r in _log_runs(job, extra, local, local_tz)]
+                rows += [run_row(r) for r in _log_runs(job, extra, local, local_tz, now)]
             t = _task_run(job, infos.get(job.source["task"]), own)
             rows += [run_row(r) for r in own + ([t] if t else [])]
         store.upsert("job_runs", rows)

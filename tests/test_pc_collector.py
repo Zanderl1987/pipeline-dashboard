@@ -61,7 +61,8 @@ def test_collect_pc_with_fake_store_and_fake_tasks(tmp_path):
     dp = by[("daily_pipelines", "2026-12-08T07:00:00+00:00")]  # aligned to the 07:00 UTC schedule
     assert (dp["status"], dp["n_fail"], dp["cause"]) == ("partial", 7, "OTHER")
     assert dp["finished_at"] is not None  # from the report file's modified time
-    uni = by[("universe_prices", "2026-12-09T00:00:00+00:00")]  # 19:00 local on 12-08 = 00:00 UTC 12-09
+    # dated 12-08 by the day it finished; scheduled 19:00 local 12-07 = 00:00 UTC 12-08, never in the future
+    uni = by[("universe_prices", "2026-12-08T00:00:00+00:00")]
     assert (uni["status"], uni["cause"]) == ("failed", "SCHWAB_AUTH")
     assert any(r["job_id"] == "pipeline_quality:depth_audit" for r in runs)
     assert any(r["job_id"] == "transcript_pull" for r in runs)
@@ -136,3 +137,26 @@ def test_missing_token_store_is_skipped(tmp_path):
     collect_pc(store, JOBS, local, tasks(), NOW, local_tz=TZ)
     assert store.rows("credentials") == []
     assert store.rows("heartbeats")
+
+
+def test_runs_never_start_in_the_future(tmp_path):
+    store = FakeStore()
+    collect_pc(store, JOBS, make_local(tmp_path), tasks(), NOW, local_tz=TZ)
+    assert max(r["started_at"] for r in store.rows("job_runs")) <= NOW.isoformat()
+
+
+def test_late_run_aligned_to_schedule_before_it_finished(tmp_path):
+    import os
+
+    local = make_local(tmp_path)
+    q = Path(local["fdp_root"]) / "storage" / "quality_reports"
+    f = q / "universe_prices_2026-12-05.txt"
+    f.write_text("report", encoding="utf-8")
+    done = datetime(2026, 12, 5, 5, 10, tzinfo=UTC).timestamp()  # 00:10 local 12-05, after a late start
+    os.utime(f, (done, done))
+    log = "2026-12-05 | FAIL | SCHWAB RE-AUTH REQUIRED\n"
+    (q / "universe_prices_summary_log.txt").write_text(log, encoding="utf-8")
+    store = FakeStore()
+    collect_pc(store, JOBS, local, tasks(), NOW, local_tz=TZ)
+    [r] = [x for x in store.rows("job_runs") if x["job_id"] == "universe_prices"]
+    assert r["started_at"] == "2026-12-05T00:00:00+00:00"
