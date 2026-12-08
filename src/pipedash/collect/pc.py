@@ -20,7 +20,7 @@ from zoneinfo import ZoneInfo
 from croniter import croniter
 
 from pipedash.causes import Cause, classify
-from pipedash.collect.parsers import parse_av_budget, parse_pull_log, parse_summary_log, parse_watchdog_log
+from pipedash.collect.parsers import parse_av_budget, parse_pull_log, parse_summary_log
 from pipedash.collect.windows_tasks import OK_RESULTS, TaskInfo, TaskSource
 from pipedash.model import JobRun
 from pipedash.registry import Job
@@ -36,12 +36,10 @@ LOG_FILES: dict[str, tuple[str, str, str]] = {
     "validate": ("fdp_root", f"{QR}/summary_log.txt", "summary"),
     "coverage_audit": ("fdp_root", f"{QR}/coverage_audit_summary_log.txt", "summary"),
     "depth_audit": ("fdp_root", f"{QR}/depth_audit_summary_log.txt", "summary"),
-    "task_watchdog": ("fdp_root", f"{QR}/task_watchdog_log.txt", "watchdog"),
     "transcript_pull": ("transcript_root", "storage/pull_log.txt", "pull"),
 }
 PARSERS: dict[str, Callable[[str, str, ZoneInfo], list[JobRun]]] = {
     "summary": parse_summary_log,
-    "watchdog": parse_watchdog_log,
     "pull": parse_pull_log,
 }
 STORAGE_PARTS = ("raw", "iceberg", "curated")

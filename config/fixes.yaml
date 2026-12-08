@@ -4,4 +4,4 @@ QUOTA: "An API quota ran out. It resets on its own; if it keeps happening, sprea
 NETWORK: "The machine had no network when the job ran. Rerun the job once the connection is back."
 TIMEOUT: "The job ran past its time limit and was stopped. Check whether it has grown slower or its limit is too tight."
 PC_OFF: "The PC was off or asleep at the scheduled time. Leave it on overnight, or move the job to the cloud."
-OTHER: "Unrecognized failure. Read the job's own report on the machine that ran it."
+OTHER: "Read the job's own report on the machine that ran it."

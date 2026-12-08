@@ -1,0 +1,94 @@
+from datetime import timedelta
+
+from app_fixtures import NOW, snap
+from streamlit.testing.v1 import AppTest
+
+from pipedash.app.health_model import health_view
+
+SCRIPT = """
+import sys
+sys.path.insert(0, "tests")
+from app_fixtures import snap, NOW
+from pipedash.app.pages.health import render
+render(snap({kw}), NOW)
+"""
+
+
+def run_page(kw=""):
+    at = AppTest.from_string(SCRIPT.format(kw=kw), default_timeout=30)
+    at.run()
+    assert not at.exception, at.exception
+    return at
+
+
+def page_html(at) -> str:
+    parts = [m.value for m in at.markdown] + [getattr(h, "value", "") for h in at.get("html")]
+    return "\n".join(str(p) for p in parts)
+
+
+def test_health_shows_one_card_for_schwab_across_three_jobs():
+    v = health_view(snap(), NOW)
+    schwab = [c for c in v.cards if c.cause == "SCHWAB_AUTH"]
+    assert len(schwab) == 1
+    assert set(schwab[0].jobs) == {"Schwab universe prices", "Daily accumulators", "Nightly pipelines (all stages)"}
+    assert "schwab_reauth.py" in schwab[0].fix
+    html = page_html(run_page())
+    assert html.count('class="pd-card"') == 1 and "Schwab login expired" in html
+
+
+def test_ok_rows_are_gray():
+    v = health_view(snap(), NOW)
+    ok = [r for r in v.rows if r.status == "ok"]
+    assert ok and all(r.color == "#9e9e9e" for r in ok)
+    bad = next(r for r in v.rows if r.job_id == "universe_prices")
+    assert bad.color == "#c0392b"
+
+
+def test_expired_credential_and_full_quota_in_strip():
+    v = health_view(snap(), NOW)
+    assert any("Schwab" in s and "expired" in s for s in v.strip)
+    assert any("Alpha Vantage" in s and "20/20" in s for s in v.strip)
+
+
+def test_stale_pc_heartbeat_shown_and_rows_unknown():
+    v = health_view(snap(pc_seen=NOW - timedelta(hours=5)), NOW)
+    assert v.pc_stale and "5 h" in v.pc_line
+    assert next(r for r in v.rows if r.job_id == "transcript_pull").status == "unknown"
+
+
+def test_store_error_renders_banner():
+    at = AppTest.from_string(
+        "from pipedash.app.main import run\n"
+        "def bad():\n    raise RuntimeError('secret-ish detail xyz')\n"
+        "run(load=bad)\n", default_timeout=30)
+    at.run()
+    text = "\n".join(e.value for e in at.error)
+    assert "Data store unreachable" in text
+    assert "xyz" not in text and "Traceback" not in text
+    assert not at.exception
+
+
+def test_no_exception_text_in_page():
+    html = page_html(run_page())
+    for bad in ("Traceback", "Exception", "Error:"):
+        assert bad not in html
+
+
+def test_chronic_partial_card_says_some_steps_failing():
+    from datetime import UTC, datetime
+
+    from app_fixtures import ROOT, rows
+
+    from pipedash.app.data import build_snapshot
+    from pipedash.registry import load_jobs
+
+    r = rows()
+    r["job_runs"] = [x for x in r["job_runs"] if x["job_id"] != "daily_pipelines"]
+    for d in (5, 6, 7, 8):
+        at = datetime(2026, 12, d, 7, tzinfo=UTC).isoformat()
+        r["job_runs"].append({"job_id": "daily_pipelines", "started_at": at,
+                              "finished_at": None, "status": "partial", "cause": "OTHER", "source": "summary_log",
+                              "n_pass": 96, "n_fail": 7, "n_skip": 3, "n_warn": 22, "n_no_data": None})
+    v = health_view(build_snapshot(r, load_jobs(ROOT / "config" / "jobs.yaml"), NOW), NOW)
+    card = next(c for c in v.cards if "Nightly pipelines (all stages)" in c.jobs)
+    assert card.label == "Some steps failing (latest run: 7 of 103)"

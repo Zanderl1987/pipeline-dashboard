@@ -55,7 +55,8 @@ jobs:
     runs_on: windows
     schedule: "20 * * * *"
     expected_minutes: 5
-    source: {task: ClaudeAuto-TaskWatchdog, log: task_watchdog}
+    # Its log gets a line only when the problem list changes, so the log cannot show hourly runs.
+    source: {task: ClaudeAuto-TaskWatchdog}
   # ---- Windows Task Scheduler (other repos) ----
   - id: transcript_pull
     name: Earnings transcript pull

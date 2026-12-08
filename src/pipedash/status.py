@@ -100,7 +100,7 @@ def job_state(
 
 def incidents(runs: Sequence[JobRun]) -> list[Incident]:
     """Open on a red run, or on the 3rd partial run in a row with the same cause; close on the next
-    clean run of that job (red) or of that source (partial)."""
+    clean run of that job (red) or of that source (partial). A red incident takes its latest run's cause."""
     out: list[Incident] = []
     by_job: dict[str, list[JobRun]] = defaultdict(list)
     for r in runs:
@@ -119,6 +119,10 @@ def incidents(runs: Sequence[JobRun]) -> list[Incident]:
                 if open_red is None:
                     open_red = Incident(job_id, cause, r.started_at, None)
                     out.append(open_red)
+                elif open_red.cause != cause:  # the card names what is failing now
+                    updated = replace(open_red, cause=cause)
+                    out[out.index(open_red)] = updated
+                    open_red = updated
                 continue
             if open_red is not None:
                 close(open_red, r.started_at)

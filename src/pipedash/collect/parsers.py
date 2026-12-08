@@ -74,20 +74,6 @@ def parse_pull_log(text: str, job_id: str, local_tz: ZoneInfo) -> list[JobRun]:
     return runs
 
 
-def parse_watchdog_log(text: str, job_id: str, local_tz: ZoneInfo) -> list[JobRun]:
-    """Each line is one watchdog run. Its OK/FAIL describes OTHER jobs, so the watchdog's own run is ok."""
-    runs = []
-    for line in text.splitlines():
-        m = _STAMP.match(line.strip())
-        if not m:
-            continue
-        try:
-            runs.append(JobRun(job_id, _stamp_utc(m.group(1), local_tz), None, "ok"))
-        except ValueError:
-            continue
-    return runs
-
-
 def parse_av_budget(text: str) -> tuple[date, int, int] | None:
     """The latest (date, used, budgeted) from the Alpha Vantage pacing summary log."""
     best = None

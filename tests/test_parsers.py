@@ -3,7 +3,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from pipedash.causes import Cause
-from pipedash.collect.parsers import parse_av_budget, parse_pull_log, parse_summary_log, parse_watchdog_log
+from pipedash.collect.parsers import parse_av_budget, parse_pull_log, parse_summary_log
 
 FX = Path(__file__).parent / "fixtures"
 TZ = ZoneInfo("America/New_York")
@@ -88,12 +88,6 @@ def test_pull_stalled_failed_and_growth_ok():
 def test_pull_log_ignores_non_date_lines():
     runs = parse_pull_log("ADP: 25/25\n2026-12-08 09:30 | before=725 | COMPLETE - dataset full\n", "t", TZ)
     assert len(runs) == 1
-
-
-def test_watchdog_every_line_is_an_ok_run():
-    runs = parse_watchdog_log(read("task_watchdog_log.txt"), "task_watchdog", TZ)
-    assert runs and all(r.status == "ok" and r.cause is None for r in runs)
-    assert runs[-1].started_at == datetime(2026, 12, 8, 17, 20, tzinfo=UTC)
 
 
 def test_av_budget_20_of_20():

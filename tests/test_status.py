@@ -146,3 +146,11 @@ def test_first_wednesday_schedule_is_anded():
     job = Job(id="m", name="m", pipeline="p", runs_on="databricks", schedule="0 17 1-7 * 3", expected_minutes=20)
     s = job_state(job, [run("m", t(2, 17), "ok")], {"cloud": NOW}, NOW)
     assert s.next_run == datetime(2027, 1, 6, 17, tzinfo=UTC)
+
+
+def test_incident_cause_follows_latest_failure():
+    # Opened by an unrecognized failure, then the Schwab login expired: the card must say Schwab.
+    runs = [run("daily", t(1), "failed", Cause.OTHER), run("daily", t(2), "failed", Cause.SCHWAB_AUTH),
+            run("daily", t(3), "failed", Cause.SCHWAB_AUTH)]
+    [inc] = incidents(runs)
+    assert (inc.cause, inc.opened_at, inc.closed_at) == (Cause.SCHWAB_AUTH, t(1), None)

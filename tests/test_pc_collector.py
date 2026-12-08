@@ -66,7 +66,6 @@ def test_collect_pc_with_fake_store_and_fake_tasks(tmp_path):
     assert (uni["status"], uni["cause"]) == ("failed", "SCHWAB_AUTH")
     assert any(r["job_id"] == "pipeline_quality:depth_audit" for r in runs)
     assert any(r["job_id"] == "transcript_pull" for r in runs)
-    assert any(r["job_id"] == "task_watchdog" for r in runs)
     assert store.rows("heartbeats")[0]["collector"] == "pc"
 
 
@@ -160,3 +159,12 @@ def test_late_run_aligned_to_schedule_before_it_finished(tmp_path):
     collect_pc(store, JOBS, local, tasks(), NOW, local_tz=TZ)
     [r] = [x for x in store.rows("job_runs") if x["job_id"] == "universe_prices"]
     assert r["started_at"] == "2026-12-05T00:00:00+00:00"
+
+
+def test_watchdog_log_lines_are_not_runs(tmp_path):
+    # The watchdog logs only when its problem list changes, so gaps between lines are not missed runs.
+    store = FakeStore()
+    hourly = {"ClaudeAuto-TaskWatchdog": (datetime(2026, 12, 8, 11, 20, tzinfo=UTC), 0)}
+    collect_pc(store, JOBS, make_local(tmp_path), tasks(**hourly), NOW, local_tz=TZ)
+    wd = [r for r in store.rows("job_runs") if r["job_id"] == "task_watchdog"]
+    assert wd and {r["source"] for r in wd} == {"task_scheduler"}

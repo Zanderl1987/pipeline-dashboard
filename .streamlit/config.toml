@@ -1,0 +1,7 @@
+[client]
+showErrorDetails = false
+toolbarMode = "viewer"
+
+[theme]
+base = "light"
+primaryColor = "#5b6bbf"
