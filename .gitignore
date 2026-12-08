@@ -1,0 +1,9 @@
+.env
+local.yaml
+.streamlit/secrets.toml
+.superpowers/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
