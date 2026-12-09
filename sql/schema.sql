@@ -121,3 +121,9 @@ create policy read_resources on resources for select to anon using (true);
 
 create index if not exists job_runs_started on job_runs (started_at);
 create index if not exists table_snapshots_scanned on table_snapshots (scanned_at);
+
+-- Newer Supabase projects do not grant the API roles access to tables made in the SQL editor.
+-- Collectors (secret key = service_role) read and upsert; the public app (publishable key = anon) only reads.
+grant usage on schema public to anon, service_role;
+grant select, insert, update on all tables in schema public to service_role;
+grant select on all tables in schema public to anon;
