@@ -88,6 +88,13 @@ jobs:
     schedule: "0 9 * * 3"
     expected_minutes: 20
     source: {repo: Zanderl1987/ShippingDataPipeline, workflow: warning.yml}
+  - id: fdp_cloud_collect
+    name: Financial data cloud collect
+    pipeline: financial-data-pipeline
+    runs_on: github
+    schedule: "0 11 * * *"
+    expected_minutes: 20
+    source: {repo: Zanderl1987/financial-data-pipeline, workflow: cloud-collect.yml}
   # ---- Databricks Free Edition jobs ----
   - id: dbx_monitor
     name: Databricks pipeline monitor (weekly)

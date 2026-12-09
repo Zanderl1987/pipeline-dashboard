@@ -7,11 +7,11 @@ ROOT = Path(__file__).resolve().parents[1]
 JOBS = ROOT / "config" / "jobs.yaml"
 
 
-def test_load_jobs_has_19_jobs_with_unique_ids():
+def test_load_jobs_has_20_jobs_with_unique_ids():
     jobs = load_jobs(JOBS)
     ids = [j.id for j in jobs]
-    assert len(jobs) == 19
-    assert len(set(ids)) == 19
+    assert len(jobs) == 20
+    assert len(set(ids)) == 20
     by = {}
     for j in jobs:
         by.setdefault(j.runs_on, 0)
