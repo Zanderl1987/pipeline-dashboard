@@ -16,7 +16,7 @@ def test_load_jobs_has_20_jobs_with_unique_ids():
     for j in jobs:
         by.setdefault(j.runs_on, 0)
         by[j.runs_on] += 1
-    assert by == {"windows": 9, "github": 2, "databricks": 6, "manual": 2}
+    assert by == {"windows": 9, "github": 3, "databricks": 6, "manual": 2}
 
 
 def test_every_windows_job_names_a_task_and_a_known_log():
