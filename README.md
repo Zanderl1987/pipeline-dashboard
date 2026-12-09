@@ -1,6 +1,6 @@
 # Pipeline dashboard
 
-**Live app:** _link added after the first Streamlit Community Cloud deploy_
+**Live app:** https://pipeline-dashboard-kds8qzzie4mnvtqkrsbvuv.streamlit.app
 
 A public, read-only health page for 19 jobs (17 scheduled, 2 run by hand) across seven personal data pipelines
 and two monitoring tools. The pipelines cover financial market data, earnings-call transcripts, shipping traffic,
