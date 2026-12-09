@@ -172,9 +172,11 @@ def test_hf_rescan_records_row_range_and_schema_change(monkeypatch):
     from pipedash import hfscan
 
     store = FakeStore()
-    store.upsert("scan_state", [{"dataset": "fdp", "last_commit": "old", "scanned_at": NOW.isoformat()}])
-    store.upsert("table_snapshots", [_snap_row(NOW - timedelta(days=d), 900 + 20 * d, "a") for d in range(1, 11)])
-    store.upsert("table_snapshots", [_snap_row(NOW - timedelta(days=200), None, None)])  # backfill row: no counts
+    prev = NOW - timedelta(days=1)
+    store.upsert("scan_state", [{"dataset": "fdp", "last_commit": "old", "scanned_at": prev.isoformat()}])
+    # Earlier scans are summed up in the previous scan's range; an older scan row must not be needed.
+    store.upsert("table_snapshots", [dict(_snap_row(prev, 920, "a"), rows_lo=940, rows_hi=1100, rows_n=9)])
+    store.upsert("table_snapshots", [_snap_row(NOW - timedelta(days=5), 1, "z")])
     monkeypatch.setattr(hfscan, "changed_datasets", lambda api, repos, last: {"u/fdp": "new"})
     monkeypatch.setattr(hfscan, "scan_dataset", lambda *a, **k: [_snap_row(NOW, 1000, "b"),
                                                                  _snap_row(NOW, 5, "c", path="new.parquet")])
@@ -221,3 +223,65 @@ def test_unexpected_failure_prints_type_only(monkeypatch, capsys):
     assert e.value.code == 1
     err = capsys.readouterr().err
     assert "KeyError" in err and "DATABRICKS" not in err and "Traceback" not in err and "secret" not in err
+
+
+def test_one_failing_dataset_scan_does_not_skip_the_others(monkeypatch):
+    import pytest
+
+    from pipedash import hfscan
+
+    store = FakeStore()
+    monkeypatch.setattr(hfscan, "changed_datasets", lambda api, repos, last: {"u/a": "s1", "u/b": "s2"})
+    monkeypatch.setattr(hfscan, "backfill_changes", lambda *a, **k: [])
+
+    def scan(api, fs, repo, label, sha, now, hist):
+        if repo == "u/a":
+            raise RuntimeError("footer unreadable")
+        return [dict(_snap_row(now, 10, "x"), dataset=label)]
+
+    monkeypatch.setattr(hfscan, "scan_dataset", scan)
+    ctx = cloud.Ctx(session=None, host="h", me="m", datasets={"a": "u/a", "b": "u/b"})
+    with pytest.raises(RuntimeError):  # the section still fails, so the cloud:hf heartbeat stays stale
+        cloud._collect_hf(store, [], NOW, ctx)
+    assert {r["dataset"] for r in store.rows("scan_state")} == {"b"}
+
+
+def test_mlflow_check_reads_only_recent_databricks_runs():
+    from datetime import timedelta
+
+    seen = []
+
+    class Spy(FakeStore):
+        def select(self, table, columns, since=None, where=None):
+            if table == "job_runs":
+                seen.append(since)
+            return super().select(table, columns, since, where)
+
+    store = Spy()
+    store.upsert("resources", [{"name": "mlflow_polled", "measured_at": "2026-12-08T17:00:00+00:00",
+                                "value": 1, "unit": "flag"}])
+    cloud._collect_models(store, [], NOW, ctx=cloud.Ctx(session=None, host="h", me="m"))
+    assert seen and seen[0] is not None and seen[0] >= datetime(2026, 12, 8, 17, tzinfo=UTC) - timedelta(days=1)
+
+
+def test_hf_scan_judges_rhythm_from_the_change_log_and_extends_it(monkeypatch):
+    from datetime import timedelta
+
+    from pipedash import hfscan
+
+    store = FakeStore()
+    old = [NOW - timedelta(days=d) for d in (30, 20, 10)]
+    store.upsert("table_changes", [{"dataset": "fdp", "table_path": "t.parquet", "changed_at": d.isoformat()}
+                                   for d in old])
+    store.upsert("scan_state", [{"dataset": "fdp", "last_commit": "old", "scanned_at": old[-1].isoformat()}])
+    got = {}
+
+    def scan(api, fs, repo, label, sha, now, hist):
+        got.update(hist)
+        return [dict(_snap_row(now, 10, "x"), last_changed=(now - timedelta(days=1)).isoformat())]
+
+    monkeypatch.setattr(hfscan, "changed_datasets", lambda api, repos, last: {"u/fdp": "new"})
+    monkeypatch.setattr(hfscan, "scan_dataset", scan)
+    cloud._collect_hf(store, [], NOW, cloud.Ctx(session=None, host="h", me="m", datasets={"fdp": "u/fdp"}))
+    assert sorted(got["t.parquet"]) == old
+    assert len(store.rows("table_changes")) == 4

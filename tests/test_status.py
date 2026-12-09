@@ -175,3 +175,26 @@ def test_failing_pc_log_reading_is_unknown_not_missed():
     hb = {"pc": NOW - timedelta(minutes=2), "pc:runs": t(5, 9)}
     assert missed_runs(DAILY_WIN, runs, hb, NOW) == []
     assert job_state(DAILY_WIN, runs, hb, NOW).status == "unknown"
+
+
+HOURLY = Job(id="wd", name="Watchdog", pipeline="p", runs_on="windows", schedule="0 * * * *", expected_minutes=5)
+
+
+def test_one_missed_hour_of_an_hourly_job_is_found():
+    # The 10:00 run never happened; the 11:00 run must not cover for it.
+    runs = [run("wd", t(8, h), "ok") for h in (6, 7, 8, 9, 11)]
+    m = missed_runs(HOURLY, runs, {"pc": NOW, "pc:runs": NOW}, NOW)
+    assert [x.started_at for x in m] == [t(8, 10)]
+
+
+def test_a_late_hourly_run_still_counts_for_its_own_hour():
+    runs = [run("wd", t(8, 9), "ok"), run("wd", t(8, 10, 40), "ok"), run("wd", t(8, 11), "ok")]
+    assert missed_runs(HOURLY, runs, {"pc": NOW, "pc:runs": NOW}, NOW) == []
+
+
+def test_status_limits_come_from_settings_yaml():
+    from pipedash import status
+    from pipedash.registry import SETTINGS
+
+    assert status.HEARTBEAT_LIMITS is SETTINGS["heartbeat_minutes"]
+    assert status.MISSED_GRACE == timedelta(minutes=SETTINGS["missed_grace_minutes"])

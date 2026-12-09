@@ -119,3 +119,64 @@ def test_heartbeat_line_names_a_source_that_stopped_updating():
                         {"collector": "cloud:gh", "last_seen": (NOW - timedelta(minutes=20)).isoformat()}]
     v = health_view(build_snapshot(r, load_jobs(ROOT / "config" / "jobs.yaml"), NOW), NOW)
     assert v.cloud_stale and "Databricks" in v.cloud_line and "GitHub" not in v.cloud_line
+
+
+def test_live_github_run_already_stored_counts_once():
+    from app_fixtures import ROOT, _run, rows
+
+    from pipedash.app.data import build_snapshot
+    from pipedash.registry import load_jobs
+
+    r = rows()
+    stored = _run("shipping_collect", NOW.replace(hour=6), "ok", source="gh")
+    r["job_runs"] += [stored, dict(stored, started_at=NOW.replace(hour=6).isoformat().replace("+00:00", "Z"))]
+    s = build_snapshot(r, load_jobs(ROOT / "config" / "jobs.yaml"), NOW)
+    assert len([x for x in s.runs if x.job_id == "shipping_collect"]) == 1
+
+
+def test_catch_up_run_after_pc_was_off_shows_no_inflated_duration():
+    from datetime import UTC, datetime
+
+    from app_fixtures import ROOT, rows
+
+    from pipedash.app.data import build_snapshot
+    from pipedash.registry import load_jobs
+
+    r = rows()
+    r["job_runs"] = [x for x in r["job_runs"] if x["job_id"] != "daily_pipelines"]
+    for d in (5, 6, 7):
+        at = datetime(2026, 12, d, 7, tzinfo=UTC)
+        r["job_runs"].append({"job_id": "daily_pipelines", "started_at": at.isoformat(),
+                              "finished_at": at.replace(hour=8).isoformat(), "status": "ok", "cause": None,
+                              "source": "summary_log"})
+    # 12-08: the PC was off at the 07:00 slot; the run started on wake and finished at 16:00.
+    at = datetime(2026, 12, 8, 7, tzinfo=UTC)
+    r["job_runs"].append({"job_id": "daily_pipelines", "started_at": at.isoformat(),
+                          "finished_at": at.replace(hour=16).isoformat(), "status": "ok", "cause": None,
+                          "source": "summary_log"})
+    r["collector_gaps"] = [{"collector": "pc", "started": at.replace(hour=2).isoformat(),
+                            "ended": at.replace(hour=15).isoformat()}]
+    v = health_view(build_snapshot(r, load_jobs(ROOT / "config" / "jobs.yaml"), NOW), NOW)
+    row = next(x for x in v.rows if x.job_id == "daily_pipelines")
+    assert row.duration == "started late (usual 1h 00m)"
+
+
+def test_page_clock_is_the_render_time_not_the_cache_time():
+    at = AppTest.from_string(
+        "import sys\nsys.path.insert(0, 'tests')\n"
+        "from datetime import timedelta\n"
+        "from app_fixtures import snap, NOW\n"
+        "from pipedash.app import main\n"
+        "main._clock = lambda: NOW + timedelta(minutes=10)\n"
+        "main.run(load=lambda: snap())\n", default_timeout=30)
+    at.run()
+    assert not at.exception, at.exception
+    html = page_html(at)
+    assert "last reported 13 min ago" in html and "last reported 3 min ago" not in html
+
+
+def test_refresh_interval_comes_from_settings_yaml():
+    from pipedash.app import main
+    from pipedash.registry import SETTINGS
+
+    assert main.REFRESH_SECONDS == SETTINGS["refresh_seconds"]

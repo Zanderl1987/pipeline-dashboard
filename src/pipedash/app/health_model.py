@@ -119,7 +119,13 @@ def _strip(snap: Snapshot, now: datetime) -> list[str]:
     return out
 
 
-def _duration(job_id: str, runs: list[JobRun]) -> str:
+def _started_late(r: JobRun, gaps: list[tuple[datetime, datetime]]) -> bool:
+    """A date-only log run is placed at its scheduled slot. If the PC was off then, it really started on wake,
+    so finished minus slot is not its duration."""
+    return r.source == "summary_log" and any(a <= r.started_at <= b for a, b in gaps)
+
+
+def _duration(job_id: str, runs: list[JobRun], gaps: list[tuple[datetime, datetime]] = ()) -> str:
     done = [r for r in runs if r.job_id == job_id and r.finished_at and r.finished_at >= r.started_at]
     if not done:
         return "—"
@@ -128,9 +134,11 @@ def _duration(job_id: str, runs: list[JobRun]) -> str:
         m = int(td.total_seconds() // 60)
         return f"{m // 60}h {m % 60:02d}m" if m >= 60 else f"{m}m"
 
-    last = done[-1].finished_at - done[-1].started_at
-    ok = [r.finished_at - r.started_at for r in done if r.status == "ok"][-20:]
+    ok = [r.finished_at - r.started_at for r in done if r.status == "ok" and not _started_late(r, gaps)][-20:]
     usual = statistics.median(ok) if len(ok) >= 3 else None
+    if _started_late(done[-1], gaps):
+        return f"started late (usual {hm(usual)})" if usual else "started late"
+    last = done[-1].finished_at - done[-1].started_at
     return f"{hm(last)} (usual {hm(usual)})" if usual else hm(last)
 
 
@@ -157,7 +165,7 @@ def health_view(snap: Snapshot, now: datetime) -> HealthView:
         rows.append(Row(
             job_id=job.id, name=job.name, pipeline=job.pipeline, status=st.status, color=STATUS_COLOR[st.status],
             last_run=f"{age(now - last.started_at)} ago" if last else "never",
-            duration=_duration(job.id, runs),
+            duration=_duration(job.id, runs, snap.gaps),
             next_run=f"in {age(st.next_run - now)}" if st.next_run else "by hand",
         ))
     rows.sort(key=lambda r: (SEVERITY[r.status], r.name))

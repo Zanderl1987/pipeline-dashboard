@@ -9,10 +9,15 @@ from pathlib import Path
 import streamlit as st
 
 from pipedash.app.data import Snapshot
+from pipedash.registry import SETTINGS
 
 BANNER = "Data store unreachable since page load; showing nothing rather than old data."
-REFRESH_SECONDS = 300
+REFRESH_SECONDS: int = SETTINGS["refresh_seconds"]
 ROOT = Path(__file__).resolve().parents[3]
+
+
+def _clock() -> datetime:
+    return datetime.now(UTC)
 
 
 @st.cache_data(ttl=REFRESH_SECONDS, show_spinner=False)
@@ -43,7 +48,7 @@ def _pages(load: Callable[[], Snapshot]):
                 except Exception:  # noqa: BLE001
                     st.error(BANNER)
                     return
-                render(snap, snap.now)
+                render(snap, _clock())  # ages count from now, not from the cache fill
 
             inner()
 

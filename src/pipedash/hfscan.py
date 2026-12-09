@@ -75,22 +75,18 @@ def schema_changes(prev: dict[str, str], cur: dict[str, str]) -> list[str]:
     return sorted(t for t, h in cur.items() if t in prev and prev[t] != h)
 
 
-def with_history(rows: list[dict], prior: list[dict]) -> list[dict]:
-    """Add each table's row-count range over earlier scans and whether its schema changed since the last one."""
-    counts: dict[str, list[int]] = {}
-    last_schema: dict[str, tuple[str, str]] = {}
-    for p in prior:
-        path = p["table_path"]
-        if p.get("rows") is not None:
-            counts.setdefault(path, []).append(int(p["rows"]))
-        if p.get("schema_hash") and (path not in last_schema or str(p["scanned_at"]) > last_schema[path][0]):
-            last_schema[path] = (str(p["scanned_at"]), p["schema_hash"])
+def with_history(rows: list[dict], previous: list[dict]) -> list[dict]:
+    """Add each table's row-count range over earlier scans and whether its schema changed since the last one.
+    `previous` is the last scan's rows only: each already carries the range over the scans before it."""
+    last = {p["table_path"]: p for p in previous}
     out = []
     for r in rows:
-        c = counts.get(r["table_path"], [])
-        prev = last_schema.get(r["table_path"], ("", None))[1]
-        out.append({**r, "rows_lo": min(c) if c else None, "rows_hi": max(c) if c else None, "rows_n": len(c),
-                    "schema_changed": bool(prev and r.get("schema_hash") and prev != r["schema_hash"])})
+        p = last.get(r["table_path"], {})
+        seen = [v for v in (p.get("rows_lo"), p.get("rows_hi"), p.get("rows")) if v is not None]
+        n = (p.get("rows_n") or 0) + (p.get("rows") is not None)
+        prev = p.get("schema_hash")
+        out.append({**r, "rows_lo": min(seen) if seen else None, "rows_hi": max(seen) if seen else None,
+                    "rows_n": n, "schema_changed": bool(prev and r.get("schema_hash") and prev != r["schema_hash"])})
     return out
 
 
@@ -138,8 +134,8 @@ def _oid(f) -> str:
 
 
 def backfill_changes(api, repo: str, dataset: str, now: datetime) -> list[dict]:
-    """One-time history for a dataset never scanned before: a row per Parquet file per content change,
-    over the last 90 days of commits (or the last 20 commits, if that reaches further back)."""
+    """One-time history for a dataset never scanned before: a `table_changes` row per Parquet file per content
+    change, over the last 90 days of commits (or the last 20 commits, if that reaches further back)."""
     commits = sorted(hf_call(lambda: list(api.list_repo_commits(repo, repo_type="dataset"))),
                      key=lambda c: c.created_at)
     recent = [c for c in commits if c.created_at >= now - timedelta(days=HISTORY_DAYS)]
@@ -155,11 +151,8 @@ def backfill_changes(api, repo: str, dataset: str, now: datetime) -> list[dict]:
             oid = _oid(f)
             if last.get(f.path) != oid:
                 last[f.path] = oid
-                at = c.created_at.astimezone(UTC).isoformat()
-                rows.append({"dataset": dataset, "table_path": f.path, "scanned_at": at, "rows": None,
-                             "data_through": None, "last_changed": at, "schema_hash": None,
-                             "size_mb": round(f.size / 1e6, 3), "status": None, "changes": None,
-                             "median_gap_days": None})
+                rows.append({"dataset": dataset, "table_path": f.path,
+                             "changed_at": c.created_at.astimezone(UTC).isoformat()})
     return rows
 
 

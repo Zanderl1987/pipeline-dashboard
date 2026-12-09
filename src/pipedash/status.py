@@ -11,10 +11,11 @@ from croniter import croniter
 
 from pipedash.causes import Cause
 from pipedash.model import Incident, JobRun, JobState
-from pipedash.registry import Ack, Job
+from pipedash.registry import SETTINGS, Ack, Job
 
-HEARTBEAT_LIMITS = {"pc": 15, "cloud": 75}  # minutes; mirrors config/settings.yaml
-MISSED_GRACE = timedelta(minutes=120)
+HEARTBEAT_LIMITS: dict[str, int] = SETTINGS["heartbeat_minutes"]  # minutes
+MISSED_GRACE = timedelta(minutes=SETTINGS["missed_grace_minutes"])
+EARLY = timedelta(minutes=60)  # a run may start this long before its slot
 LOOKBACK = timedelta(days=14)
 COLLECTOR_FOR = {"windows": "pc", "databricks": "cloud", "github": "cloud", "manual": "cloud"}
 # Each collector also writes a heartbeat per source it reads, only when that read succeeded.
@@ -77,9 +78,23 @@ def missed_runs(
     cutoff = now if pc_off_now or seen is None else min(now, seen)
     start = max(mine[0], now - LOOKBACK)
     it = _cron(job, start)
+    slots = [it.get_next(datetime)]
+    while slots[-1] <= cutoff:
+        slots.append(it.get_next(datetime))
     out = []
-    while (s := it.get_next(datetime)) <= cutoff - window:
-        if any(s - timedelta(minutes=60) <= r <= s + window for r in mine):
+    for s, nxt in zip(slots, slots[1:], strict=False):
+        # A run belongs to one slot: for a job that runs more often than the window, the next slot's run
+        # must not cover a missed one (an hourly job's 11:00 run is not its 10:00 run, late).
+        period = nxt - s
+        if period > window:
+            if s + window > cutoff:
+                break
+            matched = any(s - EARLY <= r <= s + window for r in mine)
+        else:
+            if nxt > cutoff:
+                break
+            matched = any(s - period / 2 <= r < nxt for r in mine)
+        if matched:
             continue
         pc_off = job.runs_on == "windows" and _in_gaps(s, all_gaps)
         out.append(

@@ -55,11 +55,13 @@ def to_run(r: dict) -> JobRun:
 
 
 def build_snapshot(rows: dict[str, list[dict]], jobs: list[Job], now: datetime) -> Snapshot:
-    """Typed snapshot from raw rows. When two sources report the same run, keep both; the newest wins on display."""
+    """Typed snapshot from raw rows. When two sources report the same run, keep both; the newest wins on display.
+    The same run from the same source (a stored GitHub run fetched again live) counts once: the later row wins."""
+    runs = {(r.job_id, r.started_at, r.source): r for r in map(to_run, rows.get("job_runs", []))}
     return Snapshot(
         now=now,
         jobs=jobs,
-        runs=sorted((to_run(r) for r in rows.get("job_runs", [])), key=lambda r: r.started_at),
+        runs=sorted(runs.values(), key=lambda r: r.started_at),
         heartbeats={r["collector"]: ts(r["last_seen"]) for r in rows.get("heartbeats", [])},
         gaps=[(ts(r["started"]), ts(r["ended"])) for r in rows.get("collector_gaps", [])],
         credentials=[{**r, "issued": ts(r["issued"]), "expires": ts(r["expires"])}

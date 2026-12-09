@@ -62,3 +62,7 @@ def load_jobs(path: Path) -> list[Job]:
 
 def load_settings(path: Path) -> dict:
     return yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+
+
+CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
+SETTINGS = load_settings(CONFIG_DIR / "settings.yaml")  # the one copy the code reads

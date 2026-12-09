@@ -132,6 +132,7 @@ The builder owns the exact schema; it needs to hold:
 | `credentials` | name, issued, expires |
 | `quotas` | name, date, used, budget |
 | `table_snapshots` | per HF table per scan: rows, latest date, last change, schema hash |
+| `table_changes` | per HF table per content change: when it changed (its rhythm, without re-reading every scan) |
 | `model_metrics` | model, run time, metric, value, baseline value |
 | `resources` | disk free, storage folder sizes, HF dataset sizes |
 

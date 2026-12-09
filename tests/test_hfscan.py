@@ -86,10 +86,10 @@ def test_backfill_emits_one_row_per_change():
     trees = {"c2": {"a.parquet": "1", "b.parquet": "1"}, "c1": {"a.parquet": "2", "b.parquet": "1"},
              "c0": {"a.parquet": "3", "b.parquet": "1"}}
     rows = backfill_changes(FakeApi(commits=c, trees=trees), "u/ds", "ds", NOW)
-    got = sorted((r["table_path"], r["last_changed"][:10]) for r in rows)
+    got = sorted((r["table_path"], r["changed_at"][:10]) for r in rows)
     assert got == [("a.parquet", "2026-11-29"), ("a.parquet", "2026-12-03"), ("a.parquet", "2026-12-07"),
                    ("b.parquet", "2026-11-29")]
-    assert all(r["rows"] is None and r["dataset"] == "ds" for r in rows)
+    assert all(set(r) == {"dataset", "table_path", "changed_at"} and r["dataset"] == "ds" for r in rows)
 
 
 def test_backfill_uses_last_20_commits_when_quiet():

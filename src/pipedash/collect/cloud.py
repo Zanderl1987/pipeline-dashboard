@@ -219,29 +219,44 @@ def _collect_gh(store, jobs: list[Job], now: datetime, ctx: Ctx) -> None:
 
 
 def _collect_hf(store, jobs: list[Job], now: datetime, ctx: Ctx) -> None:
-    from pipedash.hfscan import backfill_changes, changed_datasets, scan_dataset, with_history
+    from pipedash.hfscan import changed_datasets
 
     state = {r["dataset"]: r["last_commit"] for r in store.select("scan_state", ["dataset", "last_commit"])}
     repo_of = ctx.datasets
     changed = changed_datasets(ctx.hf_api, list(repo_of.values()),
                                {repo_of[d]: c for d, c in state.items() if d in repo_of})
     label_of = {v: k for k, v in repo_of.items()}
+    scanned_at = {r["dataset"]: r["scanned_at"] for r in store.select("scan_state", ["dataset", "scanned_at"])}
+    failed: list[Exception] = []
     for repo, sha in changed.items():
-        label = label_of[repo]
-        if label not in state:
-            store.upsert("table_snapshots", backfill_changes(ctx.hf_api, repo, label, now))
-        prior = store.select("table_snapshots", ["table_path", "scanned_at", "last_changed", "rows", "schema_hash"],
-                             where={"dataset": label})
-        hist: dict[str, list[datetime]] = {}
-        for r in prior:
-            if r["last_changed"]:
-                hist.setdefault(r["table_path"], []).append(_ts(r["last_changed"]))
-        rows = scan_dataset(ctx.hf_api, ctx.hf_fs, repo, label, sha, now, hist)
-        store.upsert("table_snapshots", with_history(rows, prior))
-        store.upsert("scan_state", [{"dataset": label, "last_commit": sha, "scanned_at": now.isoformat()}])
-        for j in (j for j in jobs if j.runs_on == "manual" and j.source.get("hf_dataset") == repo):
-            commits = ctx.hf_api.list_repo_commits(repo, repo_type="dataset")
-            store.upsert("job_runs", [run_row(r) for r in manual_runs(j.id, commits, now)])
+        try:  # one unreadable dataset must not hold back the others
+            _scan_one(store, jobs, now, ctx, repo, label_of[repo], sha, scanned_at.get(label_of[repo]))
+        except Exception as exc:  # noqa: BLE001
+            failed.append(exc)
+    if failed:
+        raise failed[0]  # the section still fails, so the cloud:hf heartbeat shows it
+
+
+def _scan_one(store, jobs: list[Job], now: datetime, ctx: Ctx, repo: str, label: str, sha: str,
+              last_scan: str | None) -> None:
+    from pipedash.hfscan import backfill_changes, scan_dataset, with_history
+
+    if last_scan is None:
+        store.upsert("table_changes", backfill_changes(ctx.hf_api, repo, label, now))
+    hist: dict[str, list[datetime]] = {}
+    for r in store.select("table_changes", ["table_path", "changed_at"], where={"dataset": label}):
+        hist.setdefault(r["table_path"], []).append(_ts(r["changed_at"]))
+    previous = [] if last_scan is None else store.select(
+        "table_snapshots", ["table_path", "rows", "rows_lo", "rows_hi", "rows_n", "schema_hash"],
+        where={"dataset": label, "scanned_at": last_scan})
+    rows = scan_dataset(ctx.hf_api, ctx.hf_fs, repo, label, sha, now, hist)
+    store.upsert("table_snapshots", with_history(rows, previous))
+    store.upsert("table_changes", [{"dataset": label, "table_path": r["table_path"], "changed_at": r["last_changed"]}
+                                   for r in rows if r.get("last_changed")])
+    store.upsert("scan_state", [{"dataset": label, "last_commit": sha, "scanned_at": now.isoformat()}])
+    for j in (j for j in jobs if j.runs_on == "manual" and j.source.get("hf_dataset") == repo):
+        commits = ctx.hf_api.list_repo_commits(repo, repo_type="dataset")
+        store.upsert("job_runs", [run_row(r) for r in manual_runs(j.id, commits, now)])
 
 
 def manual_runs(job_id: str, commits: list, now: datetime) -> list[JobRun]:
@@ -255,9 +270,11 @@ def _collect_models(store, models_cfg: list[dict], now: datetime, ctx: Ctx) -> N
     """Fetch MLflow only when a Databricks run finished since the last fetch."""
     polled = [_ts(r["measured_at"]) for r in store.select("resources", ["measured_at"],
                                                           where={"name": "mlflow_polled"})]
-    finished = [_ts(r["finished_at"]) for r in store.select("job_runs", ["finished_at"], where={"source": "dbx"})
-                if r.get("finished_at")]
     last_poll = max(polled) if polled else None
+    # A run that finished after the last poll started at most a day before it (these jobs take minutes).
+    since = last_poll - OVERLAP if last_poll else None
+    finished = [_ts(r["finished_at"]) for r in store.select("job_runs", ["finished_at"], since=since,
+                                                            where={"source": "dbx"}) if r.get("finished_at")]
     if last_poll is not None and not any(f > last_poll for f in finished):
         return
     store.upsert("model_metrics", mlflow_metrics(ctx.session, ctx.host, models_cfg, ctx.me))

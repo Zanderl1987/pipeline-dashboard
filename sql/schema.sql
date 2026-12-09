@@ -64,6 +64,14 @@ create table if not exists table_snapshots (
   primary key (dataset, table_path, scanned_at)
 );
 
+-- One row per content change of a table: its change rhythm, without re-reading every scan.
+create table if not exists table_changes (
+  dataset text not null,
+  table_path text not null,
+  changed_at timestamptz not null,
+  primary key (dataset, table_path, changed_at)
+);
+
 create table if not exists scan_state (
   dataset text not null,
   last_commit text not null,
@@ -95,6 +103,7 @@ alter table collector_gaps enable row level security;
 alter table credentials enable row level security;
 alter table quotas enable row level security;
 alter table table_snapshots enable row level security;
+alter table table_changes enable row level security;
 alter table scan_state enable row level security;
 alter table model_metrics enable row level security;
 alter table resources enable row level security;
@@ -105,6 +114,7 @@ create policy read_collector_gaps on collector_gaps for select to anon using (tr
 create policy read_credentials on credentials for select to anon using (true);
 create policy read_quotas on quotas for select to anon using (true);
 create policy read_table_snapshots on table_snapshots for select to anon using (true);
+create policy read_table_changes on table_changes for select to anon using (true);
 create policy read_scan_state on scan_state for select to anon using (true);
 create policy read_model_metrics on model_metrics for select to anon using (true);
 create policy read_resources on resources for select to anon using (true);
