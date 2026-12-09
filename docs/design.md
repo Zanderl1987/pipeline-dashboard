@@ -145,7 +145,7 @@ The builder owns the exact schema; it needs to hold:
 | Windows (fdp) | DailyPipelines, DailyAccumulators, SchwabUniverseIncrementalPrices, AVEarningsPacing, FundamentalsHFRefresh, PipelineQuality, TaskWatchdog |
 | Windows (other) | TranscriptPull (earnings_sentiment_tool), PipelineExplorerScan |
 | GitHub Actions | ShippingDataPipeline `collect.yml`, `warning.yml` |
-| Databricks | pipeline monitor (daily), shipping / consumer goods / fdp tour / STR / CT.gov lakehouse notebooks |
+| Databricks | pipeline monitor (weekly, Sundays), shipping / consumer goods / fdp tour / STR / CT.gov lakehouse notebooks |
 | Manual | consumer-goods-price-pipeline and freight-rail-data-pipeline (each tracked through its HF dataset's last publish) |
 
 **HF datasets on the Data page:**
@@ -254,7 +254,7 @@ General rules on every page:
       - Daily and weekly jobs don't need faster detection. The cloud collector's own heartbeat on the Health page catches dropped runs.
     - **GitHub's 60-day rule:** scheduled workflows in a public repo are disabled after 60 days with no repo activity. The PC collector re-enables the workflow through the GitHub API once a week. The cloud-collector heartbeat makes a disabled workflow visible either way.
     - **Possible later upgrade, not in v1:** Databricks job notifications sent to a webhook (for example a Supabase Edge Function) would give instant status with no polling.
-    - **Credit saving to offer after launch:** the daily Databricks `pipeline_monitor` job (about 6 min of serverless each day) is the only daily Databricks job. Once the dashboard's HF scan is live, its work is duplicated. Cutting it to weekly, or retiring its HF sections, is the biggest recurring Databricks saving. **Zander decides after launch.**
+    - **Credit saving to offer after launch:** the daily Databricks `pipeline_monitor` job (about 6 min of serverless each day) is the only daily Databricks job. Once the dashboard's HF scan is live, its work is duplicated. Cutting it to weekly, or retiring its HF sections, is the biggest recurring Databricks saving. **Decided 2026-12-09: weekly, Sundays 16:00 UTC.**
 
 ## 7. Left to the builder
 

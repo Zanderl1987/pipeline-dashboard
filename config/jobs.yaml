@@ -90,10 +90,10 @@ jobs:
     source: {repo: Zanderl1987/ShippingDataPipeline, workflow: warning.yml}
   # ---- Databricks Free Edition jobs ----
   - id: dbx_monitor
-    name: Databricks pipeline monitor (daily)
+    name: Databricks pipeline monitor (weekly)
     pipeline: cross-pipeline
     runs_on: databricks
-    schedule: "0 16 * * *"
+    schedule: "0 16 * * 0"  # Sundays; was daily until 2026-12-09 (the dashboard covers its HF checks)
     expected_minutes: 15
     source: {job_id: 926341528853961}
   - id: dbx_shipping
