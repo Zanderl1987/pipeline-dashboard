@@ -39,9 +39,9 @@ def test_health_shows_one_card_for_schwab_across_three_jobs():
 def test_ok_rows_are_gray():
     v = health_view(snap(), NOW)
     ok = [r for r in v.rows if r.status == "ok"]
-    assert ok and all(r.color == "#9e9e9e" for r in ok)
+    assert ok and all(r.color == "#8a96ab" for r in ok)
     bad = next(r for r in v.rows if r.job_id == "universe_prices")
-    assert bad.color == "#c0392b"
+    assert bad.color == "#ff6b5e"
 
 
 def test_expired_credential_and_full_quota_in_strip():

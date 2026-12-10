@@ -34,10 +34,10 @@ def test_data_page_freight_rail_red_when_stale():
         table("odd/c.parquet", "2026-08-26T00:00:00+00:00", 30.0, changes=2),
     ])
     rail = next(d for d in data_overview(s, NOW) if d.dataset == "freight-rail-data-pipeline")
-    assert (rail.tables, rail.counts["stale"], rail.counts["late"], rail.color) == (3, 1, 1, "#c0392b")
+    assert (rail.tables, rail.counts["stale"], rail.counts["late"], rail.color) == (3, 1, 1, "#ff6b5e")
     t = table_view(s, "freight-rail-data-pipeline", NOW)
     assert [x.status for x in t] == ["stale", "late", "rarely changes"]  # worst first
-    assert t[0].color == "#c0392b" and t[0].since == "104 days ago (usually every 7 days)"
+    assert t[0].color == "#ff6b5e" and t[0].since == "104 days ago (usually every 7 days)"
     assert t[0].rows_range == "learning"  # fewer than 10 snapshots
 
 
@@ -91,7 +91,7 @@ def test_reliability_weekly_success_share():
 
 def test_limits_schwab_expired_shows_days_ago():
     v = limits_view(snap(), NOW)
-    assert v.credentials == [("Schwab token", "expired 10 days ago", "#c0392b")]
+    assert v.credentials == [("Schwab token", "expired 10 days ago", "#ff6b5e")]
     assert v.quotas == [("Alpha Vantage", 20, 20, "2026-12-08")]
 
 

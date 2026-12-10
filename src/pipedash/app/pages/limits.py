@@ -9,6 +9,7 @@ import plotly.express as px
 import streamlit as st
 
 from pipedash.app.data import Snapshot
+from pipedash.app.theme import STATUS_COLOR
 from pipedash.app.views import limits_view
 
 
@@ -32,6 +33,6 @@ def render(snap: Snapshot, now: datetime) -> None:
         st.plotly_chart(fig, use_container_width=True)
     st.subheader("Published dataset size (MB)")
     if v.hf_sizes:
-        fig = px.bar(x=list(v.hf_sizes), y=list(v.hf_sizes.values()), color_discrete_sequence=["#9e9e9e"])
+        fig = px.bar(x=list(v.hf_sizes), y=list(v.hf_sizes.values()), color_discrete_sequence=[STATUS_COLOR["ok"]])
         fig.update_layout(height=280, margin={"l": 10, "r": 10, "t": 10, "b": 10}, xaxis_title="", yaxis_title="MB")
         st.plotly_chart(fig, use_container_width=True)

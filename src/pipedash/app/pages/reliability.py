@@ -9,10 +9,10 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from pipedash.app.data import Snapshot
-from pipedash.app.theme import STATUS_COLOR
+from pipedash.app.theme import HEAT_OK, STATUS_COLOR
 from pipedash.app.views import reliability_view
 
-SCALE = [[0.0, STATUS_COLOR["failed"]], [0.5, STATUS_COLOR["partial"]], [1.0, "#d9d9d9"]]
+SCALE = [[0.0, STATUS_COLOR["failed"]], [0.5, STATUS_COLOR["partial"]], [1.0, HEAT_OK]]
 
 
 def render(snap: Snapshot, now: datetime) -> None:

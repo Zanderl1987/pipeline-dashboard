@@ -9,13 +9,14 @@ import streamlit as st
 
 from pipedash.app.data import Snapshot
 from pipedash.app.health_model import health_view
-from pipedash.app.theme import INK, MUTED, STATUS_COLOR, chip
+from pipedash.app.theme import INK, LINE, MUTED, PANEL, STATUS_COLOR, chip
 
 CSS = f"""<style>
-.pd-card {{border-left:4px solid {STATUS_COLOR['failed']};padding:.5rem .9rem;margin:.4rem 0;background:#fafafa}}
+.pd-card {{border-left:4px solid {STATUS_COLOR['failed']};padding:.5rem .9rem;margin:.4rem 0;background:{PANEL}}}
 .pd-card b {{color:{INK}}} .pd-mut {{color:{MUTED};font-size:.9em}}
 table.pd {{border-collapse:collapse;width:100%;font-size:.92em}}
-table.pd td, table.pd th {{padding:.3rem .6rem;border-bottom:1px solid #eee;text-align:left}}
+table.pd td, table.pd th {{padding:.3rem .6rem;border-bottom:1px solid {LINE};text-align:left}}
+table.pd td {{overflow-wrap:anywhere}}
 table.pd th {{color:{MUTED};font-weight:500}}
 </style>"""
 

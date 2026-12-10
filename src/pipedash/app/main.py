@@ -9,6 +9,7 @@ from pathlib import Path
 import streamlit as st
 
 from pipedash.app.data import Snapshot
+from pipedash.app.theme import GLOBAL_CSS
 from pipedash.registry import SETTINGS
 
 BANNER = "Data store unreachable since page load; showing nothing rather than old data."
@@ -43,6 +44,7 @@ def _pages(load: Callable[[], Snapshot]):
         def body():
             @st.fragment(run_every=REFRESH_SECONDS)
             def inner():
+                st.html(GLOBAL_CSS)
                 try:
                     snap = load()
                 except Exception:  # noqa: BLE001

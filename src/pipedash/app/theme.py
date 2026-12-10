@@ -1,15 +1,22 @@
 """Colors and labels. Gray is normal; color only marks problems. No red/green pair (colorblind-safe)."""
 
-STATUS_COLOR = {"ok": "#9e9e9e", "partial": "#f2a900", "failed": "#c0392b", "missed": "#c0392b",
-                "unknown": "#5b6bbf"}
+# Dark palette, borrowed from the resume site. Teal (the accent in .streamlit/config.toml) never marks a status.
+BG = "#0b1220"
+PANEL = "#111b2e"
+LINE = "#1f2d47"
+HEAT_OK = "#2b3d5e"  # the "all runs OK" end of the reliability heatmap: quiet, so failures stand out
+STATUS_COLOR = {"ok": "#8a96ab", "partial": "#ffb02e", "failed": "#ff6b5e", "missed": "#ff6b5e",
+                "unknown": "#9aa6f5"}
 STATUS_LABEL = {"ok": "OK", "partial": "Partial", "failed": "Failed", "missed": "Missed", "unknown": "Unknown"}
 SEVERITY = {"failed": 0, "missed": 0, "partial": 1, "unknown": 2, "ok": 3}
 CAUSE_LABEL = {"SCHWAB_AUTH": "Schwab login expired", "QUOTA": "API quota used up", "NETWORK": "No network",
                "TIMEOUT": "Ran past its time limit", "PC_OFF": "PC was off", "OTHER": "Unrecognized failure"}
 QUOTA_LABEL = {"alpha_vantage": "Alpha Vantage"}
 CRED_LABEL = {"schwab": "Schwab token"}
-INK = "#222222"
-MUTED = "#6b6b6b"
+INK = "#dbe4f3"
+MUTED = "#9fb3d1"
+# Page titles use Archivo Black (headingFont in config.toml); smaller headings go back to the body font.
+GLOBAL_CSS = "<style>h2, h3, h4 {font-family: Inter, sans-serif !important; font-weight: 600 !important}</style>"
 
 
 def chip(status: str) -> str:

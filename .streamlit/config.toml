@@ -2,6 +2,17 @@
 showErrorDetails = false
 toolbarMode = "viewer"
 
+# Dark theme borrowed from the resume site. Status colors live in src/pipedash/app/theme.py.
 [theme]
-base = "light"
-primaryColor = "#5b6bbf"
+base = "dark"
+primaryColor = "#3ee6c4"
+backgroundColor = "#0b1220"
+secondaryBackgroundColor = "#111b2e"
+textColor = "#dbe4f3"
+linkColor = "#3ee6c4"
+borderColor = "#1f2d47"
+dataframeBorderColor = "#1f2d47"
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap, sans-serif"
+headingFont = "Archivo Black:https://fonts.googleapis.com/css2?family=Archivo+Black&display=swap, Inter, sans-serif"
+# Chart series colors: no red, so red keeps meaning "failed".
+chartCategoricalColors = ["#3ee6c4", "#9aa6f5", "#6cb6ff", "#8a96ab", "#c9a7ff"]
