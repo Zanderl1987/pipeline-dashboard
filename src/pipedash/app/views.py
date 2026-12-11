@@ -22,9 +22,9 @@ from pipedash.status import downtime_by_month, incidents
 
 ROOT = Path(__file__).resolve().parents[3]
 TABLE_COLOR = {"stale": STATUS_COLOR["failed"], "late": STATUS_COLOR["partial"], "on schedule": STATUS_COLOR["ok"],
-               "rarely changes": STATUS_COLOR["ok"]}
-TABLE_ORDER = {"stale": 0, "late": 1, "rarely changes": 2, "on schedule": 3}
-STATUSES = ("on schedule", "late", "stale", "rarely changes")
+               "rarely changes": STATUS_COLOR["ok"], "retired": STATUS_COLOR["ok"]}
+TABLE_ORDER = {"stale": 0, "late": 1, "rarely changes": 2, "on schedule": 3, "retired": 4}
+STATUSES = ("on schedule", "late", "stale", "rarely changes", "retired")
 VALIDATION_JOBS = ("pipeline_quality", "pipeline_quality:coverage_audit", "pipeline_quality:depth_audit")
 LEARN_SNAPSHOTS = 10
 RESOURCE_LABEL = {"disk_free_gb": "Disk free", "fdp_storage_raw_gb": "storage/raw",
@@ -59,13 +59,36 @@ def _num(x) -> float:
     return float(x) if x is not None else math.nan
 
 
-def table_status(t: dict, now: datetime) -> str:
+Retired = dict[tuple[str, str], dict]
+
+
+@cache
+def retired_tables(path: Path = ROOT / "config" / "retired.yaml") -> Retired:
+    """{(dataset, table_path): {"since": "YYYY-MM-DD", "reason": str}} from config/retired.yaml."""
+    raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    return {(r["dataset"], r["table"]): {"since": str(r["since"]), "reason": r["reason"]}
+            for r in raw.get("retired", [])}
+
+
+def _retirement(t: dict, retired: Retired) -> dict | None:
+    """The table's retirement entry, if it has not changed since that date."""
+    r = retired.get((t["dataset"], t["table_path"]))
+    if r is None:
+        return None
+    changed = ts(t.get("last_changed"))
+    return r if changed is None or f"{changed:%Y-%m-%d}" <= r["since"] else None
+
+
+def table_status(t: dict, now: datetime, retired: Retired | None = None) -> str:
+    if _retirement(t, retired or {}) is not None:
+        return "retired"
     changed = ts(t.get("last_changed"))
     days = (now - changed).total_seconds() / 86400 if changed else math.inf
     return judge(int(t.get("changes") or 0), _num(t.get("median_gap_days")), days)
 
 
-def data_overview(snap: Snapshot, now: datetime) -> list[DatasetRow]:
+def data_overview(snap: Snapshot, now: datetime, retired: Retired | None = None) -> list[DatasetRow]:
+    retired = retired_tables() if retired is None else retired
     by: dict[str, list[dict]] = defaultdict(list)
     for t in snap.tables:
         by[t["dataset"]].append(t)
@@ -73,7 +96,7 @@ def data_overview(snap: Snapshot, now: datetime) -> list[DatasetRow]:
     for ds, ts_ in by.items():
         counts = {s: 0 for s in STATUSES}
         for t in ts_:
-            counts[table_status(t, now)] += 1
+            counts[table_status(t, now, retired)] += 1
         last = max((ts(t["last_changed"]) for t in ts_ if t.get("last_changed")), default=None)
         worst = "stale" if counts["stale"] else "late" if counts["late"] else "on schedule"
         out.append(DatasetRow(ds, len(ts_), sum(int(t["rows"] or 0) for t in ts_),
@@ -89,12 +112,15 @@ def _rhythm(t: dict) -> str:
     return "usually every day" if g <= 1 else f"usually every {g} days"
 
 
-def table_view(snap: Snapshot, dataset: str, now: datetime) -> list[TableRow]:
+def table_view(snap: Snapshot, dataset: str, now: datetime, retired: Retired | None = None) -> list[TableRow]:
+    retired = retired_tables() if retired is None else retired
     out = []
     for t in (t for t in snap.tables if t["dataset"] == dataset):
-        st = table_status(t, now)
+        st = table_status(t, now, retired)
         changed = ts(t.get("last_changed"))
-        since = f"{age(now - changed)} ago ({_rhythm(t)})" if changed else "never"
+        r = _retirement(t, retired)
+        note = f"retired {r['since']}: {r['reason']}" if r else _rhythm(t)
+        since = f"{age(now - changed)} ago ({note})" if changed else "never"
         learned = (t.get("rows_n") or 0) >= LEARN_SNAPSHOTS and t.get("rows_lo") is not None
         rng = f"{int(t['rows_lo']):,}–{int(t['rows_hi']):,}" if learned else "learning"
         out.append(TableRow(t["table_path"], st, TABLE_COLOR[st], since, t.get("rows"), rng,

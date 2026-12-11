@@ -134,3 +134,33 @@ def test_limits_resources_have_friendly_names():
     v = limits_view(s, NOW)
     assert v.latest == {"Disk free": 74.7, "storage/raw": 67.8}
     assert set(v.resources["name"]) == {"Disk free", "storage/raw"}
+
+
+RETIRED = {("financial-data-pipeline", "options_chain/options_chain.parquet"):
+           {"since": "2026-11-29", "reason": "duplicated by schwab_options"}}
+
+
+def test_retired_table_shown_as_retired_not_stale():
+    s = with_rows(table_snapshots=[
+        table("options_chain/options_chain.parquet", "2026-11-25T00:00:00+00:00", 1.0,
+              dataset="financial-data-pipeline"),
+        table("prices/prices.parquet", "2026-12-08T00:00:00+00:00", 1.0, dataset="financial-data-pipeline"),
+    ])
+    [d] = [d for d in data_overview(s, NOW, RETIRED) if d.dataset == "financial-data-pipeline"]
+    assert (d.counts["stale"], d.counts["retired"], d.color) == (0, 1, "#8a96ab")
+    t = table_view(s, "financial-data-pipeline", NOW, RETIRED)
+    assert [x.status for x in t] == ["on schedule", "retired"]
+    assert t[1].since == "13 days ago (retired 2026-11-29: duplicated by schwab_options)"
+
+
+def test_retired_table_that_changes_again_is_judged_normally():
+    s = with_rows(table_snapshots=[table("options_chain/options_chain.parquet", "2026-12-01T00:00:00+00:00",
+                                         1.0, dataset="financial-data-pipeline")])
+    [t] = table_view(s, "financial-data-pipeline", NOW, RETIRED)
+    assert t.status == "stale"  # changed after its retirement date, so the label no longer applies
+
+
+def test_retired_config_parses():
+    from pipedash.app.views import retired_tables
+    r = retired_tables()
+    assert r and all(v["reason"] and v["since"] for v in r.values())

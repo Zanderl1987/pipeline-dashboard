@@ -1,0 +1,35 @@
+# Tables kept on Hugging Face as frozen history after their collection was stopped on purpose.
+# The Data page shows them as "retired" with the reason instead of judging them stale.
+# The label only holds while the table has not changed since `since`: one that starts changing
+# again is judged on its rhythm like any other table.
+# Only list a table whose pipeline was deliberately unwired or whose source is gone. A table
+# that is stale because a job is broken stays stale until the job is fixed.
+retired:
+  - dataset: financial-data-pipeline
+    table: options_chain/options_chain.parquet
+    since: 2026-11-29
+    reason: duplicated by the Schwab full option chains (schwab_options)
+  - dataset: financial-data-pipeline
+    table: options_metrics/options_metrics.parquet
+    since: 2026-11-29
+    reason: duplicated by the Schwab full option chains (schwab_options)
+  - dataset: financial-data-pipeline
+    table: synthetic_options/synthetic_options.parquet
+    since: 2026-11-29
+    reason: model output with no consumer
+  - dataset: financial-data-pipeline
+    table: etf_holdings/etf_holdings.parquet
+    since: 2026-10-31
+    reason: source site (securitiesdb.com) is gone; these funds now come from issuers into fund_holdings
+  - dataset: financial-data-pipeline
+    table: finnhub_visa_applications/finnhub_visa_applications.parquet
+    since: 2026-10-05
+    reason: Finnhub moved this endpoint off its free tier
+  - dataset: financial-fundamentals
+    table: fundamentals_annual_latest.parquet
+    since: 2026-08-05
+    reason: replaced by financials_annual_latest.parquet
+  - dataset: financial-fundamentals
+    table: fundamentals_quarterly_latest.parquet
+    since: 2026-08-05
+    reason: replaced by financials_quarterly_latest.parquet
