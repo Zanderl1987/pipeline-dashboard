@@ -1,5 +1,6 @@
 name: Cloud collector
 # Every 30 minutes, off the top of the hour (GitHub's busiest minute for scheduled runs).
+# GitHub drops most of these, so Supabase pg_cron also starts it by workflow_dispatch (sql/dispatch_cron.sql).
 on:
   schedule:
     - cron: "7,37 * * * *"
