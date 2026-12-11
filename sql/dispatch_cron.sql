@@ -35,6 +35,43 @@ select cron.schedule(
   $$
 );
 
+-- The two daily collects GitHub also starts hours late. Their workflows have a gate job that lets
+-- only the first run of a UTC day collect, so the late GitHub schedule firing afterwards is
+-- harmless. The token must also cover these two repos (Actions: Read and write).
+select cron.schedule(
+  'dispatch-shipping-collect',
+  '5 6 * * *',
+  $$
+  select net.http_post(
+    url := 'https://api.github.com/repos/Zanderl1987/ShippingDataPipeline/actions/workflows/collect.yml/dispatches',
+    body := '{"ref": "main"}'::jsonb,
+    headers := jsonb_build_object(
+      'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets
+                                     where name = 'github_dispatch_token'),
+      'Accept', 'application/vnd.github+json',
+      'X-GitHub-Api-Version', '2022-11-28',
+      'User-Agent', 'pipeline-dashboard-cron'),
+    timeout_milliseconds := 10000);
+  $$
+);
+
+select cron.schedule(
+  'dispatch-fdp-cloud-collect',
+  '5 11 * * *',
+  $$
+  select net.http_post(
+    url := 'https://api.github.com/repos/Zanderl1987/financial-data-pipeline/actions/workflows/cloud-collect.yml/dispatches',
+    body := '{"ref": "master", "inputs": {"prefix": "raw"}}'::jsonb,
+    headers := jsonb_build_object(
+      'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets
+                                     where name = 'github_dispatch_token'),
+      'Accept', 'application/vnd.github+json',
+      'X-GitHub-Api-Version', '2022-11-28',
+      'User-Agent', 'pipeline-dashboard-cron'),
+    timeout_milliseconds := 10000);
+  $$
+);
+
 -- Check (GitHub answers 204 on success):
 --   select status_code, content, created from net._http_response order by created desc limit 5;
 --   select status, return_message, start_time from cron.job_run_details order by start_time desc limit 5;

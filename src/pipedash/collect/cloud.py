@@ -151,13 +151,24 @@ def mlflow_metrics(session, host: str, models_cfg: list[dict], me: str) -> list[
 
 # ---------------------------------------------------------------- GitHub Actions
 
+# Workflows with a `gate` job that lets only the first run of a UTC day collect (they are also
+# started by workflow_dispatch because GitHub runs their schedules hours late).
+GATED_WORKFLOWS = frozenset({"shipping_collect", "fdp_cloud_collect"})
+
+
 def gh_runs_to_jobruns(runs: list[dict], jobs_for_run: Callable[[dict], list[dict]], job_id: str) -> list[JobRun]:
     out = []
     for run in runs:
         if run.get("status") != "completed":
             continue
         c = run.get("conclusion")
-        if c == "success":
+        if c == "success" and job_id in GATED_WORKFLOWS:
+            jobs = jobs_for_run(run)
+            if any(j.get("name") == "gate" for j in jobs) and all(
+                    j.get("conclusion") == "skipped" for j in jobs if j.get("name") != "gate"):
+                continue  # stopped at the daily gate: another run already collected today
+            status, cause = "ok", None
+        elif c == "success":
             status, cause = "ok", None
         elif c == "timed_out":
             status, cause = "failed", Cause.TIMEOUT

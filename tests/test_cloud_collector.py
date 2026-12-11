@@ -285,3 +285,19 @@ def test_hf_scan_judges_rhythm_from_the_change_log_and_extends_it(monkeypatch):
     cloud._collect_hf(store, [], NOW, cloud.Ctx(session=None, host="h", me="m", datasets={"fdp": "u/fdp"}))
     assert sorted(got["t.parquet"]) == old
     assert len(store.rows("table_changes")) == 4
+
+
+def test_run_stopped_at_the_daily_gate_is_not_a_run():
+    """Shipping and fdp cloud collect let only the first run of a UTC day collect; a later start
+    ends at the gate job with conclusion success. It collected nothing, so it must not count."""
+    run = {"id": 9, "status": "completed", "conclusion": "success",
+           "run_started_at": "2026-12-11T21:40:00Z", "updated_at": "2026-12-11T21:41:00Z"}
+    gated = [{"name": "gate", "conclusion": "success", "steps": []},
+             {"name": "collect", "conclusion": "skipped", "steps": []}]
+    real = [{"name": "gate", "conclusion": "success", "steps": []},
+            {"name": "collect", "conclusion": "success", "steps": []}]
+    assert gh_runs_to_jobruns([run], lambda r: gated, "shipping_collect") == []
+    assert [r.status for r in gh_runs_to_jobruns([run], lambda r: real, "fdp_cloud_collect")] == ["ok"]
+    # A workflow with no gate (one job) still counts with no change.
+    assert [r.status for r in gh_runs_to_jobruns(
+        [run], lambda r: [{"name": "warn", "conclusion": "success"}], "shipping_warning")] == ["ok"]
