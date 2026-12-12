@@ -164,3 +164,36 @@ def test_retired_config_parses():
     from pipedash.app.views import retired_tables
     r = retired_tables()
     assert r and all(v["reason"] and v["since"] for v in r.values())
+
+
+CADENCE = {("freight-rail-data-pipeline", "waybill_shipments.parquet"):
+           {"every_days": 365, "reason": "STB releases one sample a year"}}
+
+
+def test_yearly_table_judged_on_its_release_schedule_not_its_backfill_burst():
+    # Learned "every day" from a backfill that republished it daily; the source is yearly.
+    s = with_rows(table_snapshots=[table("waybill_shipments.parquet", "2026-08-16T00:00:00+00:00", 1.0)])
+    [d] = [d for d in data_overview(s, NOW, {}, CADENCE) if d.dataset == "freight-rail-data-pipeline"]
+    assert (d.counts["stale"], d.counts["on schedule"], d.color) == (0, 1, "#8a96ab")
+    [t] = table_view(s, "freight-rail-data-pipeline", NOW, {}, CADENCE)
+    assert t.status == "on schedule"
+    assert t.since == "114 days ago (released yearly: STB releases one sample a year)"
+
+
+def test_yearly_table_still_turns_late_then_stale_when_a_release_is_missed():
+    late = with_rows(table_snapshots=[table("waybill_shipments.parquet", "2024-08-01T00:00:00+00:00", 1.0)])
+    stale = with_rows(table_snapshots=[table("waybill_shipments.parquet", "2022-08-01T00:00:00+00:00", 1.0)])
+    assert [t.status for t in table_view(late, "freight-rail-data-pipeline", NOW, {}, CADENCE)] == ["late"]
+    assert [t.status for t in table_view(stale, "freight-rail-data-pipeline", NOW, {}, CADENCE)] == ["stale"]
+
+
+def test_undeclared_table_keeps_its_learned_rhythm():
+    s = with_rows(table_snapshots=[table("transborder_freight.parquet", "2026-08-16T00:00:00+00:00", 1.0)])
+    [t] = table_view(s, "freight-rail-data-pipeline", NOW, {}, CADENCE)
+    assert t.status == "stale" and t.since == "114 days ago (usually every day)"
+
+
+def test_cadence_config_parses():
+    from pipedash.app.views import declared_cadence
+    c = declared_cadence()
+    assert c and all(v["reason"] and v["every_days"] > 0 for v in c.values())

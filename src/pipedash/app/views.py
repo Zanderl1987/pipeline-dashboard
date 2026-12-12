@@ -60,6 +60,7 @@ def _num(x) -> float:
 
 
 Retired = dict[tuple[str, str], dict]
+Cadence = dict[tuple[str, str], dict]
 
 
 @cache
@@ -79,16 +80,33 @@ def _retirement(t: dict, retired: Retired) -> dict | None:
     return r if changed is None or f"{changed:%Y-%m-%d}" <= r["since"] else None
 
 
-def table_status(t: dict, now: datetime, retired: Retired | None = None) -> str:
+@cache
+def declared_cadence(path: Path = ROOT / "config" / "cadence.yaml") -> Cadence:
+    """{(dataset, table_path): {"every_days": int, "reason": str}} from config/cadence.yaml."""
+    raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    return {(r["dataset"], r["table"]): {"every_days": int(r["every_days"]), "reason": r["reason"]}
+            for r in raw.get("cadence", [])}
+
+
+def _declared(t: dict, cadence: Cadence | None) -> dict | None:
+    return (cadence or {}).get((t["dataset"], t["table_path"]))
+
+
+def table_status(t: dict, now: datetime, retired: Retired | None = None, cadence: Cadence | None = None) -> str:
     if _retirement(t, retired or {}) is not None:
         return "retired"
     changed = ts(t.get("last_changed"))
     days = (now - changed).total_seconds() / 86400 if changed else math.inf
+    d = _declared(t, cadence)
+    if d is not None:  # the source's own release schedule, in place of a rhythm learned from a backfill
+        return judge(3, float(d["every_days"]), days)
     return judge(int(t.get("changes") or 0), _num(t.get("median_gap_days")), days)
 
 
-def data_overview(snap: Snapshot, now: datetime, retired: Retired | None = None) -> list[DatasetRow]:
+def data_overview(snap: Snapshot, now: datetime, retired: Retired | None = None,
+                  cadence: Cadence | None = None) -> list[DatasetRow]:
     retired = retired_tables() if retired is None else retired
+    cadence = declared_cadence() if cadence is None else cadence
     by: dict[str, list[dict]] = defaultdict(list)
     for t in snap.tables:
         by[t["dataset"]].append(t)
@@ -96,7 +114,7 @@ def data_overview(snap: Snapshot, now: datetime, retired: Retired | None = None)
     for ds, ts_ in by.items():
         counts = {s: 0 for s in STATUSES}
         for t in ts_:
-            counts[table_status(t, now, retired)] += 1
+            counts[table_status(t, now, retired, cadence)] += 1
         last = max((ts(t["last_changed"]) for t in ts_ if t.get("last_changed")), default=None)
         worst = "stale" if counts["stale"] else "late" if counts["late"] else "on schedule"
         out.append(DatasetRow(ds, len(ts_), sum(int(t["rows"] or 0) for t in ts_),
@@ -104,7 +122,11 @@ def data_overview(snap: Snapshot, now: datetime, retired: Retired | None = None)
     return sorted(out, key=lambda d: (-d.counts["stale"], -d.counts["late"], d.dataset))
 
 
-def _rhythm(t: dict) -> str:
+def _rhythm(t: dict, cadence: Cadence | None = None) -> str:
+    d = _declared(t, cadence)
+    if d is not None:
+        every = "yearly" if d["every_days"] == 365 else f"every {d['every_days']} days"
+        return f"released {every}: {d['reason']}"
     gap = t.get("median_gap_days")
     if not t.get("changes") or t["changes"] < 3 or gap is None or not math.isfinite(gap):
         return "changes rarely"
@@ -112,14 +134,16 @@ def _rhythm(t: dict) -> str:
     return "usually every day" if g <= 1 else f"usually every {g} days"
 
 
-def table_view(snap: Snapshot, dataset: str, now: datetime, retired: Retired | None = None) -> list[TableRow]:
+def table_view(snap: Snapshot, dataset: str, now: datetime, retired: Retired | None = None,
+               cadence: Cadence | None = None) -> list[TableRow]:
     retired = retired_tables() if retired is None else retired
+    cadence = declared_cadence() if cadence is None else cadence
     out = []
     for t in (t for t in snap.tables if t["dataset"] == dataset):
-        st = table_status(t, now, retired)
+        st = table_status(t, now, retired, cadence)
         changed = ts(t.get("last_changed"))
         r = _retirement(t, retired)
-        note = f"retired {r['since']}: {r['reason']}" if r else _rhythm(t)
+        note = f"retired {r['since']}: {r['reason']}" if r else _rhythm(t, cadence)
         since = f"{age(now - changed)} ago ({note})" if changed else "never"
         learned = (t.get("rows_n") or 0) >= LEARN_SNAPSHOTS and t.get("rows_lo") is not None
         rng = f"{int(t['rows_lo']):,}–{int(t['rows_hi']):,}" if learned else "learning"

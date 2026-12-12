@@ -1,0 +1,10 @@
+# Tables whose source publishes on a fixed, slow schedule. The Data page judges these against that schedule
+# instead of the rhythm it learned from their change history, which a backfill can distort: a table republished
+# daily while it was being built reads as "usually every day" even though its source releases once a year.
+# A table here still turns late (after 2 x every_days + 1) and stale (after 4 x every_days + 3) when it stops
+# changing, so a missed release still shows. Only list a table whose source's own schedule says so.
+cadence:
+  - dataset: freight-rail-data-pipeline
+    table: waybill_shipments.parquet
+    every_days: 365
+    reason: STB publishes one waybill sample a year
