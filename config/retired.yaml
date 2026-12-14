@@ -22,6 +22,10 @@ retired:
     since: 2026-10-31
     reason: source site (securitiesdb.com) is gone; these funds now come from issuers into fund_holdings
   - dataset: financial-data-pipeline
+    table: alpha_vantage_overview/alpha_vantage_overview.parquet
+    since: 2026-10-31
+    reason: Alpha Vantage made OVERVIEW premium-only (2026-10-07); replaced by yfinance_overview
+  - dataset: financial-data-pipeline
     table: finnhub_visa_applications/finnhub_visa_applications.parquet
     since: 2026-10-05
     reason: Finnhub moved this endpoint off its free tier
