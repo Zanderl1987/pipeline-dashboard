@@ -26,6 +26,30 @@ retired:
     since: 2026-10-31
     reason: Alpha Vantage made OVERVIEW premium-only (2026-10-07); replaced by yfinance_overview
   - dataset: financial-data-pipeline
+    table: california_disclosures/california_disclosures.parquet
+    since: 2026-12-14
+    reason: FPPC closed its Form 700 search to automated access (2026-10-28)
+  - dataset: financial-data-pipeline
+    table: california_disclosures_business/california_disclosures_business.parquet
+    since: 2026-12-14
+    reason: FPPC closed its Form 700 search to automated access (2026-10-28)
+  - dataset: financial-data-pipeline
+    table: california_disclosures_property/california_disclosures_property.parquet
+    since: 2026-12-14
+    reason: FPPC closed its Form 700 search to automated access (2026-10-28)
+  - dataset: financial-data-pipeline
+    table: california_disclosures_income_loans/california_disclosures_income_loans.parquet
+    since: 2026-12-14
+    reason: FPPC closed its Form 700 search to automated access (2026-10-28)
+  - dataset: financial-data-pipeline
+    table: california_disclosures_gifts/california_disclosures_gifts.parquet
+    since: 2026-12-14
+    reason: FPPC closed its Form 700 search to automated access (2026-10-28)
+  - dataset: financial-data-pipeline
+    table: california_disclosures_travel_gifts/california_disclosures_travel_gifts.parquet
+    since: 2026-12-14
+    reason: FPPC closed its Form 700 search to automated access (2026-10-28)
+  - dataset: financial-data-pipeline
     table: finnhub_visa_applications/finnhub_visa_applications.parquet
     since: 2026-10-05
     reason: Finnhub moved this endpoint off its free tier
