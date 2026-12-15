@@ -17,12 +17,16 @@ $daily = @(
     @{ repo = 'Zanderl1987/ShippingDataPipeline'; workflow = 'collect.yml'; hour = 6; ref = 'main'
        args = @(); title = $null },
     @{ repo = 'Zanderl1987/financial-data-pipeline'; workflow = 'cloud-collect.yml'; hour = 11; ref = 'master'
-       args = @('-f', 'prefix=raw'); title = '(raw)' }
+       args = @('-f', 'prefix=raw'); title = '(raw)' },
+    # Weekdays only: on a weekend there are no new bars, and a run takes ~7 h of Schwab calls.
+    @{ repo = 'Zanderl1987/financial-data-pipeline'; workflow = 'universe-prices.yml'; hour = 22; ref = 'master'
+       args = @('-f', 'prefix=raw'); title = '(raw)'; weekdays = $true }
 )
 $now = (Get-Date).ToUniversalTime()
 $today = $now.ToString('yyyy-MM-dd')
 foreach ($w in $daily) {
     if ($now.Hour -lt $w.hour) { continue }
+    if ($w.weekdays -and $now.DayOfWeek -in 'Saturday', 'Sunday') { continue }
     $titles = gh api -X GET "repos/$($w.repo)/actions/workflows/$($w.workflow)/runs" -f "created=>=$today" `
         -f per_page=50 --jq '.workflow_runs[].display_title' 2>$null
     if ($LASTEXITCODE -ne 0) { Write-Log "$($w.repo) $($w.workflow): could not list runs"; continue }

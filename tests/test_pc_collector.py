@@ -1,5 +1,6 @@
 import shutil
 import sqlite3
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -14,7 +15,14 @@ ROOT = Path(__file__).resolve().parents[1]
 FX = ROOT / "tests" / "fixtures"
 TZ = ZoneInfo("America/New_York")
 NOW = datetime(2026, 12, 8, 18, 0, tzinfo=UTC)
-JOBS = load_jobs(ROOT / "config" / "jobs.yaml")
+# universe_prices moved from a PC task to GitHub Actions on 2026-12-14. Its old PC definition, an
+# evening task whose runs cross midnight UTC, is the case several tests here cover, so they keep it.
+JOBS = [
+    replace(j, runs_on="windows", schedule="0 0 * * *", expected_minutes=270,
+            source={"task": "SchwabUniverseIncrementalPrices", "log": "universe_prices"})
+    if j.id == "universe_prices" else j
+    for j in load_jobs(ROOT / "config" / "jobs.yaml")
+]
 
 
 def make_local(tmp_path, issued="2026-11-20T21:19:00+00:00"):

@@ -72,6 +72,24 @@ select cron.schedule(
   $$
 );
 
+-- The fdp universe price catch-up (moved off the PC 2026-12-14). Weekdays, 22:35 UTC.
+select cron.schedule(
+  'dispatch-fdp-universe-prices',
+  '35 22 * * 1-5',
+  $$
+  select net.http_post(
+    url := 'https://api.github.com/repos/Zanderl1987/financial-data-pipeline/actions/workflows/universe-prices.yml/dispatches',
+    body := '{"ref": "master", "inputs": {"prefix": "raw"}}'::jsonb,
+    headers := jsonb_build_object(
+      'Authorization', 'Bearer ' || (select decrypted_secret from vault.decrypted_secrets
+                                     where name = 'github_dispatch_token'),
+      'Accept', 'application/vnd.github+json',
+      'X-GitHub-Api-Version', '2022-11-28',
+      'User-Agent', 'pipeline-dashboard-cron'),
+    timeout_milliseconds := 10000);
+  $$
+);
+
 -- Check (GitHub answers 204 on success):
 --   select status_code, content, created from net._http_response order by created desc limit 5;
 --   select status, return_message, start_time from cron.job_run_details order by start_time desc limit 5;

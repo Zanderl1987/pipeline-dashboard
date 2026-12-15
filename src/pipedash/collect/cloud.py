@@ -153,7 +153,7 @@ def mlflow_metrics(session, host: str, models_cfg: list[dict], me: str) -> list[
 
 # Workflows with a `gate` job that lets only the first run of a UTC day collect (they are also
 # started by workflow_dispatch because GitHub runs their schedules hours late).
-GATED_WORKFLOWS = frozenset({"shipping_collect", "fdp_cloud_collect"})
+GATED_WORKFLOWS = frozenset({"shipping_collect", "fdp_cloud_collect", "universe_prices"})
 
 
 def gh_runs_to_jobruns(runs: list[dict], jobs_for_run: Callable[[dict], list[dict]], job_id: str) -> list[JobRun]:

@@ -19,13 +19,6 @@ jobs:
     schedule: "0 13 * * *"
     expected_minutes: 60
     source: {task: ClaudeAuto-DailyAccumulators, log: accumulators}
-  - id: universe_prices
-    name: Schwab universe prices
-    pipeline: financial-data-pipeline
-    runs_on: windows
-    schedule: "0 0 * * *"
-    expected_minutes: 270
-    source: {task: SchwabUniverseIncrementalPrices, log: universe_prices}
   - id: av_earnings_pacing
     name: Alpha Vantage earnings pacing
     pipeline: financial-data-pipeline
@@ -74,6 +67,14 @@ jobs:
     expected_minutes: 30
     source: {task: ClaudeAuto-PipelineExplorerScan}  # writes no log: Task Scheduler only
   # ---- GitHub Actions ----
+  # Was the PC task SchwabUniverseIncrementalPrices until 2026-12-14; three ~2.3 h shards in a row.
+  - id: universe_prices
+    name: Schwab universe prices
+    pipeline: financial-data-pipeline
+    runs_on: github
+    schedule: "30 22 * * 1-5"
+    expected_minutes: 420
+    source: {repo: Zanderl1987/financial-data-pipeline, workflow: universe-prices.yml}
   - id: shipping_collect
     name: Shipping daily collect
     pipeline: ShippingDataPipeline
