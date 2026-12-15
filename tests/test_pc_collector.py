@@ -94,6 +94,15 @@ def test_task_crash_without_log_line_is_failed(tmp_path):
     assert [(x["status"], x["source"], x["cause"]) for x in r] == [("failed", "task_scheduler", "OTHER")]
 
 
+def test_task_killed_by_shutdown_is_pc_off(tmp_path):
+    # 0x40010004: Windows ended the process because the PC shut down mid-run (2026-12-07, 2026-12-15).
+    store = FakeStore()
+    killed = {"ClaudeAuto-PipelineExplorerScan": (datetime(2026, 12, 8, 16, 30, tzinfo=UTC), 0x40010004)}
+    collect_pc(store, JOBS, make_local(tmp_path), tasks(**killed), NOW, local_tz=TZ)
+    r = [x for x in store.rows("job_runs") if x["job_id"] == "explorer_scan"]
+    assert [(x["status"], x["source"], x["cause"]) for x in r] == [("failed", "task_scheduler", "PC_OFF")]
+
+
 def test_task_ok_without_log_is_ok_run(tmp_path):
     store = FakeStore()
     ok = {"ClaudeAuto-PipelineExplorerScan": (datetime(2026, 12, 8, 16, 30, tzinfo=UTC), 0)}

@@ -39,6 +39,21 @@ def test_warning_ack_exceeded_alone_is_partial():
     assert apply_acks(r, (Ack("warnings", 22, "accepted"),)).status == "partial"
 
 
+def test_warning_ack_exceeded_alone_is_named_warnings():
+    r = run("daily", t(8), "ok", n_pass=100, n_fail=0, n_warn=24)
+    assert apply_acks(r, (Ack("warnings", 22, "accepted"),)).cause is Cause.WARNINGS
+
+
+def test_warnings_night_ends_a_failing_steps_streak():
+    # 2026-12-15: three nights with failed steps opened an incident in August; a night with no failed step,
+    # only extra warnings, must close it instead of keeping it open for 117 days.
+    ack = (Ack("warnings", 22, "accepted"),)
+    runs = [apply_acks(run("daily", t(d), "partial", Cause.OTHER, n_pass=96, n_fail=7, n_warn=22), ack)
+            for d in (3, 4, 5)]
+    runs.append(apply_acks(run("daily", t(6), "ok", n_pass=103, n_fail=0, n_warn=24), ack))
+    assert incidents(runs) == [Incident("daily", Cause.OTHER, t(5), t(6))]
+
+
 def test_partial_only_from_acked_counts_is_ok():
     r = run("daily", t(8), "partial", n_pass=100, n_fail=0, n_warn=22)
     assert apply_acks(r, (Ack("warnings", 22, "accepted"),)).status == "ok"
@@ -127,7 +142,15 @@ def test_missed_run_during_pc_gap_is_pc_off():
 def test_missed_run_with_pc_on_has_no_pc_off_cause():
     runs = [run("daily", t(5), "ok"), run("daily", t(7), "ok"), run("daily", t(8), "ok")]
     m = missed_runs(DAILY_WIN, runs, {"pc": NOW}, NOW, [])
-    assert [(x.started_at, x.cause) for x in m] == [(t(6), Cause.OTHER)]
+    assert [(x.started_at, x.cause) for x in m] == [(t(6), Cause.NOT_STARTED)]
+
+
+def test_missed_cloud_run_did_not_start():
+    # The Shipping notebook's Monday 17:00 run never started on 2026-12-14; that is not an unrecognized failure.
+    runs = [run("dbx", t(6, 16), "ok"), run("dbx", t(8, 16), "ok")]
+    m = missed_runs(DBX, runs, {"cloud": NOW + timedelta(hours=6), "cloud:dbx": NOW + timedelta(hours=6)},
+                    NOW + timedelta(hours=6))
+    assert [(x.started_at, x.status, x.cause) for x in m] == [(t(7, 16), "missed", Cause.NOT_STARTED)]
 
 
 def test_no_missed_before_first_known_run():

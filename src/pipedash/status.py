@@ -32,7 +32,11 @@ def apply_acks(run: JobRun, acks: Sequence[Ack]) -> JobRun:
     if any(a.metric != "warnings" for a in over):
         return replace(run, status="failed")
     if over:
-        return run if run.status in ("failed", "missed") else replace(run, status="partial")
+        if run.status in ("failed", "missed"):
+            return run
+        # Extra warnings with no failed step are their own problem, not a continuation of failing steps.
+        cause = Cause.WARNINGS if not run.n_fail and run.cause in (None, Cause.OTHER) else run.cause
+        return replace(run, status="partial", cause=cause)
     if run.status == "partial" and acks and not run.n_fail and run.cause in (None, Cause.OTHER):
         return replace(run, status="ok")
     return run
@@ -98,7 +102,8 @@ def missed_runs(
             continue
         pc_off = job.runs_on == "windows" and _in_gaps(s, all_gaps)
         out.append(
-            JobRun(job.id, s, None, "missed", cause=Cause.PC_OFF if pc_off else Cause.OTHER, source="derived")
+            JobRun(job.id, s, None, "missed", cause=Cause.PC_OFF if pc_off else Cause.NOT_STARTED,
+                   source="derived")
         )
     return out
 

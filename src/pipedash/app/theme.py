@@ -10,7 +10,9 @@ STATUS_COLOR = {"ok": "#8a96ab", "partial": "#ffb02e", "failed": "#ff6b5e", "mis
 STATUS_LABEL = {"ok": "OK", "partial": "Partial", "failed": "Failed", "missed": "Missed", "unknown": "Unknown"}
 SEVERITY = {"failed": 0, "missed": 0, "partial": 1, "unknown": 2, "ok": 3}
 CAUSE_LABEL = {"SCHWAB_AUTH": "Schwab login expired", "QUOTA": "API quota used up", "NETWORK": "No network",
-               "TIMEOUT": "Ran past its time limit", "PC_OFF": "PC was off", "OTHER": "Unrecognized failure"}
+               "TIMEOUT": "Ran past its time limit", "PC_OFF": "PC was off or shut down",
+               "NOT_STARTED": "Didn't start on schedule", "WARNINGS": "More validation warnings than accepted",
+               "OTHER": "Unrecognized failure"}
 QUOTA_LABEL = {"alpha_vantage": "Alpha Vantage"}
 CRED_LABEL = {"schwab": "Schwab token"}
 INK = "#dbe4f3"

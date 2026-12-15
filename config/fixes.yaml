@@ -3,5 +3,7 @@ SCHWAB_AUTH: 'Schwab login expired. Run scripts\schwab_reauth.py in financial-da
 QUOTA: "An API quota ran out. It resets on its own; if it keeps happening, spread the jobs out or lower their request budget."
 NETWORK: "The machine had no network when the job ran. Rerun the job once the connection is back."
 TIMEOUT: "The job ran past its time limit and was stopped. Check whether it has grown slower or its limit is too tight."
-PC_OFF: "The PC was off or asleep at the scheduled time. Leave it on overnight, or move the job to the cloud."
+PC_OFF: "The PC was off or asleep at the scheduled time, or shut down while the job ran. Keep it on and plugged in overnight, or move the job to the cloud."
+NOT_STARTED: "The scheduler never started this run. GitHub often starts scheduled runs hours late or skips them, and Databricks can skip one too. Start the job by hand and check its schedule is still on."
+WARNINGS: "No step failed, but the run raised more validation warnings than the accepted level. Check its validation report for new ones."
 OTHER: "Read the job's own report on the machine that ran it."

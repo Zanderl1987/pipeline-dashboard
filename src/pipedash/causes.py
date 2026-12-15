@@ -15,8 +15,12 @@ class Cause(StrEnum):
     QUOTA = "QUOTA"
     NETWORK = "NETWORK"
     TIMEOUT = "TIMEOUT"
-    PC_OFF = "PC_OFF"  # set by the status rules, never from text
+    PC_OFF = "PC_OFF"  # set by the status rules or a shutdown exit code, never from text
     OTHER = "OTHER"
+    # Worked out on the page from stored counts and schedules, never stored (sql/schema.sql's check list
+    # leaves them out on purpose).
+    NOT_STARTED = "NOT_STARTED"  # a scheduled run that never began
+    WARNINGS = "WARNINGS"  # no failed step, but more validation warnings than accepted
 
 
 # First match wins, in this order.

@@ -17,6 +17,7 @@ import yaml
 from pipedash.app.data import Snapshot, ts
 from pipedash.app.health_model import effective_runs, job_names
 from pipedash.app.theme import CAUSE_LABEL, CRED_LABEL, QUOTA_LABEL, STATUS_COLOR, age
+from pipedash.causes import Cause
 from pipedash.hfscan import judge
 from pipedash.status import downtime_by_month, incidents
 
@@ -290,7 +291,7 @@ def reliability_view(snap: Snapshot, now: datetime, weeks: int = 12) -> Reliabil
     partial_at = {(r.job_id, r.started_at) for r in runs if r.status == "partial"}
 
     def label(i) -> str:
-        if (i.job_id, i.opened_at) not in partial_at:
+        if (i.job_id, i.opened_at) not in partial_at or i.cause == Cause.WARNINGS:
             return CAUSE_LABEL[i.cause.value]
         return "Some steps failing" + ("" if i.cause.value == "OTHER" else f" ({CAUSE_LABEL[i.cause.value]})")
 

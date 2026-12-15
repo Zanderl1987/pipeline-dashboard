@@ -26,6 +26,9 @@ from pipedash.model import JobRun
 from pipedash.registry import Job
 
 QR = "storage/quality_reports"
+# Task results that mean Windows ended the job because the PC shut down or restarted mid-run
+# (0x40010004, DBG_TERMINATE_PROCESS: seen 2026-12-07 and 2026-12-15 on the nightly run).
+SHUTDOWN_RESULTS = {0x40010004}
 # log key -> (local.yaml root key, path under that root, parser kind)
 LOG_FILES: dict[str, tuple[str, str, str]] = {
     "daily_pipelines": ("fdp_root", f"{QR}/daily_pipelines_summary_log.txt", "summary"),
@@ -124,7 +127,12 @@ def _task_run(job: Job, info: TaskInfo | None, log_runs: list[JobRun]) -> JobRun
     if log_runs:
         if ok or any(abs(r.started_at - info.last_run) <= timedelta(hours=18) for r in log_runs):
             return None
-    cause = None if ok else (classify(f"{info.last_result:#x} failed") or Cause.OTHER)
+    if ok:
+        cause = None
+    elif info.last_result in SHUTDOWN_RESULTS:
+        cause = Cause.PC_OFF
+    else:
+        cause = classify(f"{info.last_result:#x} failed") or Cause.OTHER
     return JobRun(job.id, info.last_run, None, "ok" if ok else "failed", cause=cause, source="task_scheduler")
 
 
