@@ -11,7 +11,11 @@
 --      "Actions: Read and write", nothing else.
 --   2. Store it in Vault (replace the placeholder, run this line alone, and do not save it anywhere):
 --        select vault.create_secret('<token>', 'github_dispatch_token');
---   3. Run the rest of this file.
+--   3. Check it went in whole (a fine-grained token is 93 characters and starts github_pat_):
+--        select name, length(decrypted_secret), substr(decrypted_secret, 1, 11) from vault.decrypted_secrets;
+--      On 2026-12-10 the value was saved as just "github_pat_" with the rest of the token in the
+--      name column, and every call got 401 "Requires authentication" for four days.
+--   4. Run the rest of this file.
 -- To rotate the token: select vault.update_secret(id, '<new token>') using the id from vault.secrets.
 -- To stop: select cron.unschedule('dispatch-cloud-collector');
 
@@ -92,4 +96,5 @@ select cron.schedule(
 
 -- Check (GitHub answers 204 on success):
 --   select status_code, content, created from net._http_response order by created desc limit 5;
+--   (401 = the stored token is wrong or missing; see setup step 3.)
 --   select status, return_message, start_time from cron.job_run_details order by start_time desc limit 5;
