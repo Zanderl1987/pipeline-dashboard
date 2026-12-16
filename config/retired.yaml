@@ -6,6 +6,10 @@
 # that is stale because a job is broken stays stale until the job is fixed.
 retired:
   - dataset: financial-data-pipeline
+    table: cfpb_complaint_narratives/cfpb_complaint_narratives.parquet
+    since: 2026-12-17
+    reason: CFPB stopped publishing complaint narratives on 2026-08-14; archive of what it had published
+  - dataset: financial-data-pipeline
     table: options_chain/options_chain.parquet
     since: 2026-11-29
     reason: duplicated by the Schwab full option chains (schwab_options)
